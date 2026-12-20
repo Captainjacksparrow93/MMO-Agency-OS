@@ -53,7 +53,8 @@ const rand = () => (s = (s * 1664525 + 1013904223) % 4294967296) / 4294967296;
 const pick = <T>(arr: readonly T[]): T => arr[Math.floor(rand() * arr.length)]!;
 const chance = (p: number) => rand() < p;
 
-const PASSWORD = "monk123";
+// Override for any internet-reachable database: SEED_PASSWORD="<strong password>".
+const PASSWORD = process.env.SEED_PASSWORD || "monk123";
 const DOMAIN = "monkmediaone.test";
 const TODAY = todayKey();
 const THIS_MONTH = monthKey(TODAY);

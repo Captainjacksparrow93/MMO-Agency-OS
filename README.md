@@ -78,10 +78,10 @@ No local Postgres? `docker compose up -d db` starts one on the compose network. 
 pnpm db:deploy
 ```
 
-Optional demo data on a fresh Neon database (this wipes it):
+Optional demo data on a fresh Neon database (this wipes it). Always set `SEED_PASSWORD` on any database reachable from the internet. The repo is public, so `monk123` is public too:
 
 ```bash
-NODE_ENV=production SEED_ALLOW_PRODUCTION=1 pnpm db:seed
+NODE_ENV=production SEED_ALLOW_PRODUCTION=1 SEED_PASSWORD='<a strong password>' pnpm db:seed
 ```
 
 App code uses only standard Postgres features, so Neon can be swapped for any Postgres.
