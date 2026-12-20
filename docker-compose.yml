@@ -1,0 +1,43 @@
+# Local/VPS stack: app + Postgres. Usage:
+#   cp .env.example .env   (set AUTH_SECRET, CRON_SECRET)
+#   docker compose up -d --build
+#   docker compose exec app node prisma/seed.ts     (optional demo data; NODE_ENV=production needs SEED_ALLOW_PRODUCTION=1)
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: monk
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-monk}
+      POSTGRES_DB: monk_os
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U monk -d monk_os"]
+      interval: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://monk:${POSTGRES_PASSWORD:-monk}@db:5432/monk_os
+      DIRECT_URL: postgresql://monk:${POSTGRES_PASSWORD:-monk}@db:5432/monk_os
+      AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET in .env}
+      CRON_SECRET: ${CRON_SECRET:-}
+      APP_TIMEZONE: Asia/Kolkata
+      STORAGE_DRIVER: local
+      STORAGE_LOCAL_DIR: /app/.uploads
+      EMAIL_DRIVER: ${EMAIL_DRIVER:-console}
+      EMAIL_WEBHOOK_URL: ${EMAIL_WEBHOOK_URL:-}
+    volumes:
+      - uploads:/app/.uploads
+
+volumes:
+  pgdata:
+  uploads:

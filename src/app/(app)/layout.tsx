@@ -1,0 +1,36 @@
+import { MobileNav } from "@/components/layout/mobile-nav";
+import { NAV } from "@/components/layout/nav";
+import { SidebarBrand, SidebarNav } from "@/components/layout/sidebar";
+import { UserMenu } from "@/components/layout/user-menu";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { can } from "@/server/auth/permissions";
+import { requireUser } from "@/server/auth/session";
+
+export default async function AppLayout({ children }: LayoutProps<"/">) {
+  const user = await requireUser();
+  const allowed = NAV.filter((n) => !n.permission || can(user, n.permission)).map((n) => n.href);
+  return (
+    <div className="flex min-h-dvh">
+      <aside className="border-border bg-bg-elevated/60 sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-8 border-r p-4 backdrop-blur-xl lg:flex">
+        <SidebarBrand />
+        <SidebarNav allowed={allowed} />
+        <p className="text-fg-subtle mt-auto px-2 font-mono text-[10px]">v0.1 · Phase 0</p>
+      </aside>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="border-border bg-bg/70 sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b px-4 backdrop-blur-xl sm:px-6">
+          <div className="flex items-center gap-2">
+            <MobileNav allowed={allowed} />
+            <span className="text-fg-subtle hidden font-mono text-[11px] sm:inline">
+              ⌘K command palette · Phase 4
+            </span>
+          </div>
+          <div className="flex items-center gap-1">
+            <ThemeToggle />
+            <UserMenu user={user} />
+          </div>
+        </header>
+        <main className="bg-grid flex-1 px-4 py-6 sm:px-6 lg:px-8">{children}</main>
+      </div>
+    </div>
+  );
+}

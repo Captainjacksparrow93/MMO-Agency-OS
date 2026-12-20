@@ -1,0 +1,205 @@
+@import "tailwindcss";
+
+/*
+ * Monk OS design tokens (PLAN §10). Dark-first "mission control".
+ * Pages must use these tokens via the design-system components only.
+ * Theme is set by `data-theme` on <html> ("dark" default, "light" optional).
+ */
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0a0f1c;
+  --bg-elevated: #0f1627;
+  --surface: rgb(19 27 46 / 0.72);
+  --surface-strong: #131b2e;
+  --surface-hover: rgb(30 41 66 / 0.8);
+  --border: rgb(148 163 184 / 0.14);
+  --border-strong: rgb(148 163 184 / 0.26);
+  --fg: #e6ebf5;
+  --fg-muted: #9aa6bd; /* AA on --bg */
+  --fg-subtle: #7b88a1;
+  --grid-dot: rgb(148 163 184 / 0.09);
+  --accent-from: #22d3ee; /* electric cyan */
+  --accent-to: #8b5cf6; /* violet */
+  --accent: #38bdf8;
+  --accent-fg: #04101d;
+  --ring: #67e8f9;
+  --danger: #f87171;
+  --warning: #fbbf24;
+  --success: #34d399;
+  --glow-alpha: 0.35;
+
+  /* Status colours (PLAN §3.3) */
+  --status-todo: #94a3b8; /* slate */
+  --status-progress: #22d3ee; /* cyan */
+  --status-review: #a78bfa; /* violet */
+  --status-revision: #fbbf24; /* amber */
+  --status-hold: #8ea3c4; /* grey-blue */
+  --status-approved: #2dd4bf; /* teal */
+  --status-scheduled: #818cf8; /* indigo */
+  --status-published: #4ade80; /* green */
+  --status-completed: #34d399; /* emerald */
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f6fb;
+  --bg-elevated: #ffffff;
+  --surface: rgb(255 255 255 / 0.78);
+  --surface-strong: #ffffff;
+  --surface-hover: rgb(241 245 249 / 0.95);
+  --border: rgb(15 23 42 / 0.1);
+  --border-strong: rgb(15 23 42 / 0.2);
+  --fg: #0b1220;
+  --fg-muted: #475569;
+  --fg-subtle: #64748b;
+  --grid-dot: rgb(15 23 42 / 0.07);
+  --accent-from: #0891b2;
+  --accent-to: #7c3aed;
+  --accent: #0284c7;
+  --accent-fg: #ffffff;
+  --ring: #0891b2;
+  --danger: #dc2626;
+  --warning: #b45309;
+  --success: #059669;
+  --glow-alpha: 0.18;
+
+  --status-todo: #64748b;
+  --status-progress: #0891b2;
+  --status-review: #7c3aed;
+  --status-revision: #b45309;
+  --status-hold: #5b6b88;
+  --status-approved: #0d9488;
+  --status-scheduled: #4f46e5;
+  --status-published: #16a34a;
+  --status-completed: #059669;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg-elevated: var(--bg-elevated);
+  --color-surface: var(--surface);
+  --color-surface-strong: var(--surface-strong);
+  --color-surface-hover: var(--surface-hover);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-accent: var(--accent);
+  --color-accent-from: var(--accent-from);
+  --color-accent-to: var(--accent-to);
+  --color-accent-fg: var(--accent-fg);
+  --color-ring: var(--ring);
+  --color-danger: var(--danger);
+  --color-warning: var(--warning);
+  --color-success: var(--success);
+
+  --color-status-todo: var(--status-todo);
+  --color-status-progress: var(--status-progress);
+  --color-status-review: var(--status-review);
+  --color-status-revision: var(--status-revision);
+  --color-status-hold: var(--status-hold);
+  --color-status-approved: var(--status-approved);
+  --color-status-scheduled: var(--status-scheduled);
+  --color-status-published: var(--status-published);
+  --color-status-completed: var(--status-completed);
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+
+  --radius-card: 14px;
+  --shadow-glow:
+    0 0 0 1px rgb(34 211 238 / 0.25), 0 8px 30px -8px rgb(139 92 246 / var(--glow-alpha));
+
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-pulse-dot: pulse-dot 1.8s ease-out infinite;
+
+  @keyframes shimmer {
+    from {
+      background-position: -200% 0;
+    }
+    to {
+      background-position: 200% 0;
+    }
+  }
+  @keyframes pulse-dot {
+    0% {
+      box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 60%, transparent);
+    }
+    70% {
+      box-shadow: 0 0 0 7px transparent;
+    }
+    100% {
+      box-shadow: 0 0 0 0 transparent;
+    }
+  }
+}
+
+@layer base {
+  html {
+    background: var(--bg);
+  }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-feature-settings: "ss01", "cv11";
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--accent-from) 35%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+}
+
+@layer utilities {
+  /* Faint dot-matrix background for dashboards */
+  .bg-grid {
+    background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+    background-size: 22px 22px;
+  }
+  .bg-accent-gradient {
+    background-image: linear-gradient(120deg, var(--accent-from), var(--accent-to));
+  }
+  .text-accent-gradient {
+    background-image: linear-gradient(120deg, var(--accent-from), var(--accent-to));
+    background-clip: text;
+    color: transparent;
+  }
+  .glass {
+    background: var(--surface);
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    border: 1px solid var(--border);
+  }
+  .skeleton {
+    background: linear-gradient(
+      90deg,
+      var(--surface-strong) 25%,
+      var(--surface-hover) 50%,
+      var(--surface-strong) 75%
+    );
+    background-size: 200% 100%;
+    animation: var(--animate-shimmer);
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
