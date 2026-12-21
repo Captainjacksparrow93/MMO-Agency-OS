@@ -1,16 +1,18 @@
+import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CountUp } from "./count-up";
 
 export { CountUp };
 
-/** Dashboard count card (server component; clickable filters wired in Phase 1). */
+/** Dashboard count card (server component). With `href` it links to the filtered list. */
 export function StatCard({
   label,
   value,
   icon: Icon,
   toneClass = "text-accent",
   hint,
+  href,
   className,
 }: {
   label: string;
@@ -18,9 +20,10 @@ export function StatCard({
   icon: LucideIcon;
   toneClass?: string;
   hint?: string;
+  href?: string;
   className?: string;
 }) {
-  return (
+  const card = (
     <div
       className={cn(
         "glass group hover:border-border-strong relative overflow-hidden rounded-[var(--radius-card)] p-4 transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:shadow-[var(--shadow-glow)]",
@@ -45,5 +48,16 @@ export function StatCard({
       <CountUp value={value} className="text-fg mt-3 block text-3xl font-semibold" />
       {hint && <p className="text-fg-subtle mt-1 text-[11px]">{hint}</p>}
     </div>
+  );
+  return href ? (
+    <Link
+      href={href}
+      className="block rounded-[var(--radius-card)]"
+      aria-label={`${label}: ${value}`}
+    >
+      {card}
+    </Link>
+  ) : (
+    card
   );
 }

@@ -92,3 +92,37 @@ export function formatDate(d: Date | string): string {
 export function formatDateTime(d: Date): string {
   return displayDateTime.format(d);
 }
+
+/** A datetime-local value typed in IST ("YYYY-MM-DDTHH:mm") → UTC instant. */
+export function istLocalToDate(local: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local)) return null;
+  const d = new Date(`${local}:00+05:30`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** UTC instant → datetime-local value in IST ("YYYY-MM-DDTHH:mm"). */
+export function dateToIstLocal(d: Date): string {
+  const ist = new Date(d.getTime() + 330 * 60_000);
+  return ist.toISOString().slice(0, 16);
+}
+
+/** Whole days from `a` to `b` (date keys). */
+export function daysBetween(a: string, b: string): number {
+  return Math.round((fromDateKey(b).getTime() - fromDateKey(a).getTime()) / 86_400_000);
+}
+
+/** Short relative label for a due date: "Today", "Tomorrow", "3d late", "12 Jan". */
+export function dueLabel(due: string, today: string): string {
+  const diff = daysBetween(today, due);
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Tomorrow";
+  if (diff === -1) return "Yesterday";
+  if (diff < 0) return `${-diff}d late`;
+  return shortDate.format(fromDateKey(due));
+}
+
+const shortDate = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "UTC",
+  day: "2-digit",
+  month: "short",
+});

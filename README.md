@@ -132,14 +132,19 @@ The app container runs `prisma migrate deploy` on start and serves on port 3000.
 src/
   app/                  routes & pages (UI only)
     (auth)/login        sign-in
-    (app)/              signed-in shell: Command Center, /design showcase
+    (app)/              signed-in shell: Command Center, tasks, clients,
+                        settings, account, /design showcase
     api/                auth, health, cron
   components/
     ui/                 design system: Button, Card, Badge, StatusPill, Avatar,
                         TaskChip, ChecklistItem, ProgressBar, StatCard, …
     layout/             sidebar, mobile nav, user menu
+    tasks/              person cards, Kanban, list, task detail, bulk table
+    filters/            URL-synced filter controls
   server/
-    domain/             business logic (task codes, state machine, queries…)
+    domain/             business logic: task (service, queries, state machine,
+                        codes, paste parsing, warnings), client, user, sop
+    action.ts           runAction(): the thin Server Action wrapper
     auth/               Auth.js config, session helpers, permissions policy
     adapters/           storage · email · cron · queue (swappable)
     events/             domain event types, outbox writer, dispatcher
@@ -151,3 +156,14 @@ tests/                  node:test unit tests for core rules
 ```
 
 Rules for contributors (and Claude Code): business logic goes only in `src/server/domain`, permission checks only through `can()` in `src/server/auth/permissions.ts`, and pages use only design-system components. See `src/server/domain/README.md`.
+
+## What's built (Phase 1: core workflow)
+
+- **Clients**: list with this month's counts and deliverables %, create/edit (the 3-letter code is fixed once created), archive (soft, blocked while tasks are open), detail page with quick links, Client Instructions panel, tasks and a notes/activity log.
+- **Tasks**: one card per person (Today by default, overdue included), Tomorrow / Day after / Week / Month / Custom / All / Ad-hoc tabs, By person · By status · List views, combinable filters in the URL, side panel (`?task=CODE`) and full page (`/tasks/CODE`).
+- **New tasks**: bulk table per client with paste from Google Sheets/Excel, duplicate/delete rows, row-level validation, and soft warnings (weekend/holiday, publish before due, duplicates, workload) that need a "Create anyway". Separate ad-hoc form (`AH` codes, requested by, channel, billable, reason).
+- **Task detail**: next-step bar driven by the state machine (blocked actions say why), SOP + client-instruction checklist snapshotted when work starts and gating submission, caption/hashtags, links, comments with @mentions, activity log, edit/assign/collaborators/cancel for PMs.
+- **Command Center**: clickable count cards with This week / This month / All time, team workload strip, today across the team, upcoming publishes.
+- **Settings** (Admin): people, roles, colours, daily limits, password resets; task type names and flags. **Account**: change your own password.
+
+Every write goes through `src/server/domain/*` (Zod-validated, permission-checked, logged to `ActivityLog`, outbox event in the same transaction).

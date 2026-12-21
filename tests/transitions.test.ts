@@ -156,3 +156,34 @@ test("available transitions only show what the user may do", () => {
   ).map((o) => o.id);
   assert.deepEqual(pmIds, ["approve_internal", "request_revision_internal", "hold"]);
 });
+
+test("work steps are the primary next step only for people on the task", async () => {
+  const { availableTransitions } = await import("../src/server/domain/task/transitions.ts");
+  const task = {
+    status: "REVISION" as const,
+    reviewStage: null,
+    requiresPublishing: true,
+    assigneeId: "member-1",
+    collaboratorIds: [],
+    statusBeforeHold: null,
+    requiredChecklistRemaining: 0,
+    cancelled: false,
+  };
+  const pm = { type: "USER" as const, id: "pm-1", name: "Riya", roles: ["PM_EXECUTION" as const] };
+  const member = {
+    type: "USER" as const,
+    id: "member-1",
+    name: "Pranjal",
+    roles: ["TEAM_MEMBER" as const],
+  };
+  const forPm = availableTransitions(pm, task);
+  assert.ok(
+    forPm.some((t) => t.id === "resubmit"),
+    "PM can still step in",
+  );
+  assert.ok(
+    forPm.every((t) => !t.primary || t.id === "hold"),
+    "but it's not their primary next step",
+  );
+  assert.equal(availableTransitions(member, task).find((t) => t.primary)?.id, "resubmit");
+});

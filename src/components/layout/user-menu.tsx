@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { LogOut } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,9 @@ export function UserMenu({ user }: { user: CurrentUser }) {
           {user.roles.map((r) => ROLE_LABELS[r]).join(" · ")}
         </p>
       </div>
-      <Avatar user={user} size="md" />
+      <Link href="/account" aria-label="Your account" className="rounded-full">
+        <Avatar user={user} size="md" />
+      </Link>
       <form action={signOutAction}>
         <Button variant="ghost" size="icon" aria-label="Sign out" type="submit">
           <LogOut />

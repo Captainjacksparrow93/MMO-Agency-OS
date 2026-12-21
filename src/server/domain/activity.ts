@@ -30,6 +30,23 @@ export async function logActivity(tx: DbOrTx, actor: Actor, input: ActivityInput
   });
 }
 
+/** Bulk variant for batch operations. */
+export async function logActivities(tx: DbOrTx, actor: Actor, inputs: ActivityInput[]) {
+  if (!inputs.length) return;
+  await tx.activityLog.createMany({
+    data: inputs.map((input) => ({
+      ...actorRef(actor),
+      entityType: input.entityType,
+      entityId: input.entityId,
+      action: input.action,
+      fromStatus: input.fromStatus,
+      toStatus: input.toStatus,
+      data: input.data,
+      note: input.note,
+    })),
+  });
+}
+
 export async function listActivity(
   tx: DbOrTx,
   entityType: ActivityInput["entityType"],

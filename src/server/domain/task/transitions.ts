@@ -273,6 +273,12 @@ function resolveTarget(def: TransitionDef, task: TaskSnapshot): TaskStatus {
   return def.to === "PREVIOUS" ? (task.statusBeforeHold ?? "TODO") : def.to;
 }
 
+function isOnTask(actor: Actor, task: TaskSnapshot) {
+  return (
+    actor.type !== "USER" || task.assigneeId === actor.id || task.collaboratorIds.includes(actor.id)
+  );
+}
+
 function hasPermission(actor: Actor, def: TransitionDef, task: TaskSnapshot) {
   return can(actor, def.permission, {
     assigneeId: task.assigneeId,
@@ -302,7 +308,9 @@ export function availableTransitions(
       id: d.id,
       label: d.label,
       to: resolveTarget(d, task),
-      primary: !!d.primary,
+      // Work steps (start/submit…) are only the *next step* for people on the
+      // task; a PM can still use them as secondary actions to step in.
+      primary: !!d.primary && (!d.onTaskPermission || isOnTask(actor, task)),
       tone: d.tone ?? "default",
       blockedBy: d.guards
         .filter((g) => !(opts.ignoreInputGuards && inputGuards.has(g)))

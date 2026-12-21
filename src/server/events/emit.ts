@@ -22,3 +22,20 @@ export async function emitEvent<T extends DomainEventType>(
     },
   });
 }
+
+/** Bulk variant for batch operations (e.g. creating 18 tasks at once). */
+export async function emitEvents<T extends DomainEventType>(
+  tx: DbOrTx,
+  actor: Actor,
+  type: T,
+  payloads: DomainEventMap[T][],
+) {
+  if (!payloads.length) return;
+  await tx.domainEvent.createMany({
+    data: payloads.map((payload) => ({
+      type,
+      payload: payload as Prisma.InputJsonValue,
+      ...actorRef(actor),
+    })),
+  });
+}
