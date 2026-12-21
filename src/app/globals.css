@@ -203,3 +203,61 @@
     transition-duration: 0.001ms !important;
   }
 }
+
+/*
+ * Print / "Save as PDF" (monthly reports). Always print the light palette on
+ * white, hide the app shell, keep backgrounds of badges and bars.
+ */
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm 12mm;
+  }
+  :root,
+  [data-theme] {
+    color-scheme: light;
+    --bg: #ffffff;
+    --bg-elevated: #ffffff;
+    --surface: #ffffff;
+    --surface-strong: #f8fafc;
+    --surface-hover: #f1f5f9;
+    --border: rgb(15 23 42 / 0.12);
+    --border-strong: rgb(15 23 42 / 0.22);
+    --fg: #0b1220;
+    --fg-muted: #475569;
+    --fg-subtle: #64748b;
+    --grid-dot: transparent;
+    --accent-from: #0891b2;
+    --accent-to: #7c3aed;
+    --accent: #0284c7;
+    --accent-fg: #ffffff;
+    --danger: #dc2626;
+    --warning: #b45309;
+    --success: #059669;
+    --status-todo: #64748b;
+    --status-progress: #0891b2;
+    --status-review: #7c3aed;
+    --status-revision: #b45309;
+    --status-hold: #5b6b88;
+    --status-approved: #0d9488;
+    --status-scheduled: #4f46e5;
+    --status-published: #16a34a;
+    --status-completed: #059669;
+  }
+  html,
+  body {
+    background: #fff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .bg-grid {
+    background-image: none !important;
+  }
+  .glass {
+    backdrop-filter: none !important;
+    box-shadow: none !important;
+  }
+  .print-avoid-break {
+    break-inside: avoid;
+  }
+}

@@ -18,6 +18,7 @@ import {
   updateTaskTypeAction,
   updateUserAction,
 } from "./actions";
+import { saveHealthConfigAction } from "../insight/actions";
 
 type UserRow = {
   id: string;
@@ -365,5 +366,89 @@ export function TaskTypesTable({ types }: { types: TypeRow[] }) {
         <span className="font-mono">AH</span> is reserved for ad-hoc tasks.
       </p>
     </div>
+  );
+}
+
+const WEIGHT_LABELS: Record<string, string> = {
+  onTime: "On-time delivery",
+  completion: "Deliverables vs plan",
+  overdue: "Overdue tasks",
+  revisionRate: "Client revision rate",
+  approvalTurnaround: "Client approval turnaround",
+  spillovers: "Spillovers",
+  manualRating: "PM relationship rating",
+};
+
+export function HealthSettingsForm({
+  weights,
+  thresholds,
+}: {
+  weights: Record<string, number>;
+  thresholds: { green: number; amber: number };
+}) {
+  const { run, pending } = useRun();
+  const [w, setW] = useState<Record<string, number>>(weights);
+  const [t, setT] = useState(thresholds);
+  const total = Object.values(w).reduce((a, b) => a + (Number(b) || 0), 0);
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void run(() => saveHealthConfigAction({ weights: w, thresholds: t }));
+      }}
+      className="space-y-4"
+      data-testid="health-settings"
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        {Object.keys(WEIGHT_LABELS).map((k) => (
+          <label key={k} className="flex items-center justify-between gap-3 text-sm">
+            <span className="text-fg-muted">{WEIGHT_LABELS[k]}</span>
+            <span className="flex items-center gap-2">
+              <Input
+                aria-label={`${WEIGHT_LABELS[k]} weight`}
+                type="number"
+                min={0}
+                max={100}
+                className="h-8 w-20 text-right"
+                value={w[k] ?? 0}
+                onChange={(e) => setW({ ...w, [k]: Number(e.target.value) })}
+              />
+              <span className="text-fg-subtle tabular w-10 font-mono text-xs">
+                {total ? Math.round(((w[k] ?? 0) / total) * 100) : 0}%
+              </span>
+            </span>
+          </label>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-end gap-4">
+        <div>
+          <Label htmlFor="h-green">Green from</Label>
+          <Input
+            id="h-green"
+            type="number"
+            className="h-9 w-24"
+            value={t.green}
+            onChange={(e) => setT({ ...t, green: Number(e.target.value) })}
+          />
+        </div>
+        <div>
+          <Label htmlFor="h-amber">Amber from</Label>
+          <Input
+            id="h-amber"
+            type="number"
+            className="h-9 w-24"
+            value={t.amber}
+            onChange={(e) => setT({ ...t, amber: Number(e.target.value) })}
+          />
+        </div>
+        <p className="text-fg-subtle flex-1 text-xs">
+          Weights are relative (shown as share of {total}). Below amber is red. Saving recalculates
+          this month for every client.
+        </p>
+        <Button type="submit" disabled={pending}>
+          {pending && <Loader2 className="animate-spin" />} Save health settings
+        </Button>
+      </div>
+    </form>
   );
 }

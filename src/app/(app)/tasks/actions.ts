@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { runAction } from "@/server/action";
+import { kickDispatcher } from "@/server/events/kick";
 import {
   addComment,
   addFileLink,
@@ -32,7 +33,10 @@ async function act<T>(
   message?: string | ((d: T) => string),
 ) {
   const res = await runAction(fn, message);
-  if (res.ok) refresh();
+  if (res.ok) {
+    refresh();
+    kickDispatcher();
+  }
   return res;
 }
 

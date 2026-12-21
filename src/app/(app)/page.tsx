@@ -31,6 +31,8 @@ import { getCommandCenter, getStatusCounts } from "@/server/domain/task/queries"
 import { formatDate, monthKey, todayKey } from "@/lib/date";
 import { getTrackers } from "@/server/domain/deliverable/service";
 import { TrackBadge } from "@/components/deliverables/tracker";
+import { HealthBadge } from "@/components/health/health-ui";
+import { clientsNeedingAttention } from "@/server/domain/health/service";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Command Center" };
@@ -48,6 +50,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
       ? getTrackers(user, { month: monthKey(todayKey()) })
       : Promise.resolve([]),
   ]);
+  const attention = can(user, "health.view") ? await clientsNeedingAttention(user) : [];
   const atRisk = trackers
     .filter((t) => t.status === "behind" || t.status === "at_risk")
     .slice(0, 6);
@@ -335,7 +338,29 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <p className="text-fg-subtle text-sm">Ships in Phase 4 with Client Health.</p>
+              {attention.length === 0 ? (
+                <p className="text-fg-subtle text-sm">No client is amber, red or flagged.</p>
+              ) : (
+                <ul className="space-y-1" data-testid="clients-attention">
+                  {attention.map((c) => (
+                    <li key={c.id}>
+                      <Link
+                        href={`/clients/${c.code}?tab=health`}
+                        className="hover:bg-surface-hover flex items-center gap-3 rounded-lg px-2 py-1.5"
+                      >
+                        <span className="text-accent w-9 font-mono text-xs">{c.code}</span>
+                        <span className="flex-1 truncate text-sm">{c.name}</span>
+                        {c.flags.length > 0 && (
+                          <span className="text-danger text-[11px]">
+                            {c.flags.length} flag{c.flags.length === 1 ? "" : "s"}
+                          </span>
+                        )}
+                        <HealthBadge score={c.score} band={c.band} size="sm" />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </CardContent>
           </Card>
         </div>

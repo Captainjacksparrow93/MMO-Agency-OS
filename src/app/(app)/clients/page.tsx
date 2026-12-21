@@ -13,6 +13,8 @@ import { requirePermission } from "@/server/auth/session";
 import { listClients, listPmCandidates, type ClientRow } from "@/server/domain/client/queries";
 import { formatDate } from "@/lib/date";
 import { cn } from "@/lib/utils";
+import { HealthBadge } from "@/components/health/health-ui";
+import { latestScores } from "@/server/domain/health/service";
 import { CLIENT_STATUS_LABEL, CLIENT_STATUS_TONE as STATUS_TONE } from "@/lib/labels";
 
 export const metadata = { title: "Clients" };
@@ -35,7 +37,11 @@ export default async function ClientsPage({ searchParams }: PageProps<"/clients"
   const user = await requirePermission("client.view");
   const sp = await searchParams;
   const get = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
-  const [all, pms] = await Promise.all([listClients(user), listPmCandidates()]);
+  const [all, pms, health] = await Promise.all([
+    listClients(user),
+    listPmCandidates(),
+    latestScores(),
+  ]);
 
   const q = get("q").toLowerCase();
   const status = get("status");
@@ -118,9 +124,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/clients"
                   <Th href={sortHref("deliverables")} active={sort === "deliverables"}>
                     Deliverables
                   </Th>
-                  <th className="px-3 py-3 font-medium" title="Client health ships in Phase 4">
-                    Health
-                  </th>
+                  <th className="px-3 py-3 font-medium">Health</th>
                   <th className="px-3 py-3 font-medium">PMs</th>
                   <Th href={sortHref("publish")} active={sort === "publish"}>
                     Next publish
@@ -167,7 +171,13 @@ export default async function ClientsPage({ searchParams }: PageProps<"/clients"
                         </div>
                       )}
                     </td>
-                    <td className="text-fg-subtle px-3 py-3 text-xs">—</td>
+                    <td className="px-3 py-3">
+                      <HealthBadge
+                        score={health.get(c.id)?.score ?? null}
+                        band={health.get(c.id)?.band ?? null}
+                        size="sm"
+                      />
+                    </td>
                     <td className="space-y-1 px-3 py-3">
                       {c.executionPm && <AssigneeTag user={c.executionPm} />}
                       {c.commsPm && <AssigneeTag user={c.commsPm} />}

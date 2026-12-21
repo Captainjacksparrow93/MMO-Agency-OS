@@ -1,13 +1,18 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requirePermission } from "@/server/auth/session";
 import { listTaskTypes, listUsers } from "@/server/domain/user/service";
-import { TaskTypesTable, UsersTable } from "./settings-client";
+import { HealthSettingsForm, TaskTypesTable, UsersTable } from "./settings-client";
+import { getHealthConfig } from "@/server/domain/health/service";
 
 export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   const user = await requirePermission("settings.manage");
-  const [users, types] = await Promise.all([listUsers(user), listTaskTypes()]);
+  const [users, types, health] = await Promise.all([
+    listUsers(user),
+    listTaskTypes(),
+    getHealthConfig(),
+  ]);
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <div>
@@ -29,6 +34,19 @@ export default async function SettingsPage() {
         </CardHeader>
         <CardContent>
           <UsersTable users={users} meId={user.id} />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>Client health</CardTitle>
+            <CardDescription>
+              How much each factor counts, and where green / amber / red start.
+            </CardDescription>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <HealthSettingsForm weights={health.weights} thresholds={health.thresholds} />
         </CardContent>
       </Card>
       <Card>

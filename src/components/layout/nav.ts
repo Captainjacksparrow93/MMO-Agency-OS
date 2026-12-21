@@ -39,9 +39,9 @@ export const NAV: NavItem[] = [
     anyOf: ["task.reviewInternal", "task.reviewClient"],
   },
   { href: "/sops", label: "SOPs", icon: ClipboardCheck, permission: "sop.view" },
-  { href: "/team", label: "Team", icon: Users, permission: "workload.view", phase: 4 },
-  { href: "/reports", label: "Reports", icon: BarChart3, permission: "report.view", phase: 4 },
-  { href: "/health", label: "Client Health", icon: Gauge, permission: "health.view", phase: 4 },
+  { href: "/team", label: "Team", icon: Users, permission: "workload.view" },
+  { href: "/reports", label: "Reports", icon: BarChart3, permission: "report.view" },
+  { href: "/health", label: "Client Health", icon: Gauge, permission: "health.view" },
   { href: "/settings", label: "Settings", icon: Settings, permission: "settings.manage" },
   { href: "/design", label: "Design System", icon: Palette },
 ];
