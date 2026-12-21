@@ -9,7 +9,9 @@ import {
   Link2,
   Loader2,
   Lock,
+  CornerDownRight,
   Pencil,
+  Split,
   RefreshCw,
   Send,
   Trash2,
@@ -23,6 +25,7 @@ import {
   assignTaskAction,
   cancelTaskAction,
   pullLatestChecklistAction,
+  splitTaskAction,
   removeFileAction,
   setCollaboratorsAction,
   skipChecklistItemAction,
@@ -36,6 +39,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { FieldError, Input, Label, Textarea } from "@/components/ui/input";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { Select } from "@/components/ui/select";
+import { SpillDialog } from "./spill-dialog";
 import { useToast } from "@/components/ui/toast";
 import { PLATFORM_LABELS } from "@/server/domain/task/codes";
 import { mentionHandle } from "@/server/domain/task/mentions";
@@ -814,13 +818,31 @@ export function TaskAdminControls({
     brief: string;
     assigneeId: string | null;
     collaboratorIds: string[];
+    code: string;
+    open: boolean;
   };
   people: Person[];
-  perms: { edit: boolean; assign: boolean; cancel: boolean };
+  perms: { edit: boolean; assign: boolean; cancel: boolean; spillover?: boolean; split?: boolean };
 }) {
   const router = useRouter();
   const { run, pending } = useAction();
-  const [dialog, setDialog] = useState<"edit" | "assign" | "cancel" | null>(null);
+  const [dialog, setDialog] = useState<"edit" | "assign" | "cancel" | "spill" | "split" | null>(
+    null,
+  );
+  const [split, setSplit] = useState({
+    topic: "",
+    assigneeId: task.assigneeId ?? "",
+    dueDate: task.dueDate,
+    publishDate: task.publishDate ?? "",
+  });
+  const doSplit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await run(() => splitTaskAction({ taskId: task.id, ...split }));
+    if (res.ok) {
+      setDialog(null);
+      router.push(`/tasks/${res.data.code}`);
+    } else setFe(res.fieldErrors ?? {});
+  };
   const [fe, setFe] = useState<Record<string, string>>({});
   const [form, setForm] = useState(task);
   const [collabs, setCollabs] = useState<string[]>(task.collaboratorIds);
@@ -867,9 +889,105 @@ export function TaskAdminControls({
     } else setFe(res.fieldErrors ?? {});
   };
 
-  if (!perms.edit && !perms.assign && !perms.cancel) return null;
+  if (!perms.edit && !perms.assign && !perms.cancel && !perms.spillover) return null;
   return (
     <div className="flex flex-wrap gap-1.5">
+      {perms.spillover && task.open && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="hover:text-warning"
+          onClick={() => setDialog("spill")}
+        >
+          <CornerDownRight /> Spill over
+        </Button>
+      )}
+      {perms.split && (
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            setFe({});
+            setDialog("split");
+          }}
+        >
+          <Split /> Split
+        </Button>
+      )}
+      <SpillDialog
+        key={dialog === "spill" ? "s1" : "s0"}
+        open={dialog === "spill"}
+        onClose={() => setDialog(null)}
+        taskIds={[task.id]}
+        codes={[task.code]}
+        defaultDate={task.dueDate}
+      />
+      <Dialog
+        open={dialog === "split"}
+        onClose={() => setDialog(null)}
+        title={`Split ${task.code}`}
+        description="Creates a second task with its own code; this one stays as it is."
+      >
+        <form onSubmit={doSplit} className="grid gap-3 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <Label htmlFor="sp-topic">Topic for the new task</Label>
+            <Input
+              id="sp-topic"
+              value={split.topic}
+              placeholder={task.topic ? `${task.topic} (part 2)` : "Part 2"}
+              onChange={(e) => setSplit({ ...split, topic: e.target.value })}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <Label htmlFor="sp-user">Assignee</Label>
+            <Select
+              id="sp-user"
+              value={split.assigneeId}
+              onChange={(e) => setSplit({ ...split, assigneeId: e.target.value })}
+              aria-invalid={!!fe.assigneeId}
+            >
+              <option value="">Pick someone</option>
+              {people.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </Select>
+            <FieldError>{fe.assigneeId}</FieldError>
+          </div>
+          <div>
+            <Label htmlFor="sp-due">Due date</Label>
+            <Input
+              id="sp-due"
+              type="date"
+              required
+              value={split.dueDate}
+              onChange={(e) => setSplit({ ...split, dueDate: e.target.value })}
+            />
+          </div>
+          {task.requiresPublishing && (
+            <div>
+              <Label htmlFor="sp-pub">Publish date</Label>
+              <Input
+                id="sp-pub"
+                type="date"
+                value={split.publishDate}
+                onChange={(e) => setSplit({ ...split, publishDate: e.target.value })}
+                aria-invalid={!!fe.publishDate}
+              />
+              <FieldError>{fe.publishDate}</FieldError>
+            </div>
+          )}
+          <div className="flex justify-end gap-2 sm:col-span-2">
+            <Button type="button" variant="ghost" onClick={() => setDialog(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={pending}>
+              {pending && <Loader2 className="animate-spin" />} Split task
+            </Button>
+          </div>
+        </form>
+      </Dialog>
       {perms.edit && (
         <Button
           size="sm"

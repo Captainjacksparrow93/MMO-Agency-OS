@@ -16,6 +16,8 @@ import {
   updateTask,
 } from "@/server/domain/task/service";
 import { pullLatestChecklist, skipChecklistItem } from "@/server/domain/sop/service";
+import { rescheduleTask, spillTasks, splitTask } from "@/server/domain/task/spillover";
+import { copyLastMonthRows, planRows, saveTemplate } from "@/server/domain/deliverable/service";
 
 /*
  * Thin Server Actions: each authenticates (runAction), calls ONE domain
@@ -96,4 +98,41 @@ export async function pullLatestChecklistAction(input: unknown) {
 
 export async function skipChecklistItemAction(input: unknown) {
   return act((u) => skipChecklistItem(u, input), "Item skipped");
+}
+
+export async function spillTasksAction(input: unknown) {
+  return act(
+    (u) => spillTasks(u, input),
+    (d) => `${d.count} task${d.count === 1 ? "" : "s"} spilled over`,
+  );
+}
+
+export async function rescheduleTaskAction(input: unknown) {
+  return act(
+    (u) => rescheduleTask(u, input),
+    (d) => (d.moved ? "Rescheduled" : "No change"),
+  );
+}
+
+export async function splitTaskAction(input: unknown) {
+  return act(
+    (u) => splitTask(u, input),
+    (d) => `Split into ${d.code}`,
+  );
+}
+
+/* Rows for the bulk table (read-only: nothing is created until the PM confirms). */
+export async function planRowsAction(input: unknown) {
+  return runAction((u) => planRows(u, input));
+}
+
+export async function copyLastMonthRowsAction(input: unknown) {
+  return runAction((u) => copyLastMonthRows(u, input));
+}
+
+export async function saveTemplateAction(input: unknown) {
+  return act(
+    (u) => saveTemplate(u, input),
+    (d) => `Template saved (${d.count} rows)`,
+  );
 }

@@ -10,7 +10,17 @@ export type DomainEventMap = {
   "task.assigned": { taskId: string; assigneeId: string | null; previousAssigneeId: string | null };
   "task.status_changed": { taskId: string; from: string; to: string };
   "task.submitted": { taskId: string; reviewStage: "INTERNAL" | "CLIENT" };
-  "task.spilled": { taskId: string; reason: string; fromMonth: string; newDueDate: string };
+  "task.spilled": {
+    taskId: string;
+    reason: string;
+    fromMonth: string;
+    newDueDate: string;
+    countsAgainst: "ORIGINAL" | "NEW";
+  };
+  "task.rescheduled": { taskId: string; from: string; to: string };
+  "task.split": { taskId: string; newTaskId: string; newCode: string };
+  "task.flagged_spilled": { taskId: string; month: string };
+  "plan.updated": { planId: string; clientId: string; month: string };
   "task.cancelled": { taskId: string; reason: string };
   "task.collaborators_changed": { taskId: string; userIds: string[] };
   "task.file_added": { taskId: string; fileId: string };

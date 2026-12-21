@@ -18,6 +18,8 @@ export type DraftRow = {
   priority: Priority;
   requiresPublishing: boolean;
   brief: string;
+  /** Plan line this row fulfils (generated from the deliverable plan). */
+  deliverableLineId?: string;
 };
 
 /** Column order of the bulk table, also the expected order of pasted cells. */

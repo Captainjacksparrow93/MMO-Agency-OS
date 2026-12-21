@@ -53,6 +53,7 @@ function data(input: ClientFields) {
     contactEmail: input.contactEmail ?? null,
     executionPmId: input.executionPmId ?? null,
     commsPmId: input.commsPmId ?? null,
+    spilloverCountsAgainst: input.spilloverCountsAgainst,
   };
 }
 

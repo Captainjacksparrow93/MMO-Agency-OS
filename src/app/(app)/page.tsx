@@ -28,7 +28,9 @@ import { can } from "@/server/auth/permissions";
 import { requireUser } from "@/server/auth/session";
 import { PERIODS, type PeriodId } from "@/server/domain/task/filters";
 import { getCommandCenter, getStatusCounts } from "@/server/domain/task/queries";
-import { formatDate } from "@/lib/date";
+import { formatDate, monthKey, todayKey } from "@/lib/date";
+import { getTrackers } from "@/server/domain/deliverable/service";
+import { TrackBadge } from "@/components/deliverables/tracker";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Command Center" };
@@ -39,7 +41,16 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   const period: PeriodId = PERIODS.some((p) => p.id === sp.period)
     ? (sp.period as PeriodId)
     : "month";
-  const [counts, cc] = await Promise.all([getStatusCounts(user, period), getCommandCenter(user)]);
+  const [counts, cc, trackers] = await Promise.all([
+    getStatusCounts(user, period),
+    getCommandCenter(user),
+    can(user, "workload.view")
+      ? getTrackers(user, { month: monthKey(todayKey()) })
+      : Promise.resolve([]),
+  ]);
+  const atRisk = trackers
+    .filter((t) => t.status === "behind" || t.status === "at_risk")
+    .slice(0, 6);
   const { hrefFor, closeHref } = panelHrefs("/", sp);
   const first = user.name.split(" ")[0];
   const viewAll = can(user, "task.viewAll");
@@ -296,9 +307,25 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <p className="text-fg-subtle text-sm">
-                Ships in Phase 3 with Deliverable Plans and the tracker.
-              </p>
+              {atRisk.length === 0 ? (
+                <p className="text-fg-subtle text-sm">Every client is on track this month.</p>
+              ) : (
+                <ul className="space-y-2" data-testid="deliverables-at-risk">
+                  {atRisk.map((t) => (
+                    <li key={t.client.id}>
+                      <Link
+                        href={`/clients/${t.client.code}?tab=deliverables`}
+                        className="hover:bg-surface-hover flex items-center gap-3 rounded-lg px-2 py-1.5"
+                      >
+                        <span className="text-accent w-9 font-mono text-xs">{t.client.code}</span>
+                        <span className="flex-1 truncate text-sm">{t.client.name}</span>
+                        <span className="text-fg-muted tabular font-mono text-xs">{t.pct}%</span>
+                        <TrackBadge status={t.status} />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </CardContent>
           </Card>
           <Card>

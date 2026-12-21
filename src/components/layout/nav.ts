@@ -4,6 +4,7 @@ import {
   ClipboardCheck,
   Building2,
   Gauge,
+  Target,
   Inbox,
   LayoutDashboard,
   ListTodo,
@@ -29,7 +30,8 @@ export const NAV: NavItem[] = [
   { href: "/", label: "Command Center", icon: LayoutDashboard },
   { href: "/tasks", label: "Tasks", icon: ListTodo, permission: "task.view" },
   { href: "/clients", label: "Clients", icon: Building2, permission: "client.view" },
-  { href: "/calendar", label: "Calendar", icon: CalendarDays, phase: 3 },
+  { href: "/calendar", label: "Calendar", icon: CalendarDays, permission: "task.view" },
+  { href: "/deliverables", label: "Deliverables", icon: Target, permission: "workload.view" },
   {
     href: "/desk",
     label: "PM Desk",

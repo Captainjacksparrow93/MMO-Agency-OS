@@ -6,7 +6,8 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { requirePermission } from "@/server/auth/session";
 import { getTaskFormOptions } from "@/server/domain/task/queries";
-import { todayKey } from "@/lib/date";
+import { monthKey, todayKey } from "@/lib/date";
+import { listTemplates } from "@/server/domain/deliverable/service";
 
 export const metadata = { title: "New tasks" };
 
@@ -67,6 +68,13 @@ export default async function NewTasksPage({ searchParams }: PageProps<"/tasks/n
       <BulkTaskTable
         client={client}
         today={todayKey()}
+        defaultMonth={
+          typeof sp.month === "string" && /^\d{4}-\d{2}$/.test(sp.month)
+            ? sp.month
+            : monthKey(todayKey())
+        }
+        autoGenerate={sp.from === "plan"}
+        templates={await listTemplates(client.id)}
         types={opts.types.map((t) => ({
           code: t.code,
           name: t.name,

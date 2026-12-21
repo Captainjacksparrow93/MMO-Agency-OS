@@ -201,6 +201,14 @@ export async function createTasks(actor: Actor, raw: unknown) {
   if (!client) throw notFound("Client");
 
   const { rows, types, warnings } = await prepareRows(client.id, input.rows);
+  const lineIds = [...new Set(rows.map((r) => r.deliverableLineId).filter(Boolean) as string[])];
+  if (lineIds.length) {
+    const lines = await db.deliverableLine.count({
+      where: { id: { in: lineIds }, plan: { clientId: client.id } },
+    });
+    if (lines !== lineIds.length)
+      throw invalid("A row points at another client's plan. Regenerate the rows.");
+  }
   if (warnings.length && !input.confirmWarnings)
     throw new DomainError("NEEDS_CONFIRMATION", "Please review these warnings.", { warnings });
 
@@ -233,6 +241,7 @@ export async function createTasks(actor: Actor, raw: unknown) {
             publishDate: r.requiresPublishing && r.publishDate ? fromDateKey(r.publishDate) : null,
             requiresPublishing: r.requiresPublishing,
             brief: r.brief,
+            deliverableLineId: r.deliverableLineId ?? null,
             createdByType: actor.type,
             createdById: actor.id,
           };

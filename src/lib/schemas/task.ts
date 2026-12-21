@@ -27,6 +27,11 @@ export const TaskRowSchema = z.object({
   priority: z.enum(Priority),
   requiresPublishing: checkbox,
   brief: z.string().trim().min(3, "Write a short brief").max(4000),
+  /** Set when the row was generated from the client's deliverable plan. */
+  deliverableLineId: z.preprocess(
+    (v) => (v === "" || v === null ? undefined : v),
+    z.string().min(1).optional(),
+  ),
 });
 export type TaskRowInput = z.infer<typeof TaskRowSchema>;
 

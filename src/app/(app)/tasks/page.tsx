@@ -9,6 +9,7 @@ import {
   UrlSelect,
   UrlToggle,
 } from "@/components/filters/url-controls";
+import { SelectionProvider } from "@/components/tasks/spill-dialog";
 import { PersonBoard, StatusBoard, TaskTable } from "@/components/tasks/task-views";
 import { panelHrefs, TaskPanelSlot } from "@/components/tasks/task-panel-slot";
 import { can } from "@/server/auth/permissions";
@@ -163,7 +164,11 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
 
       {f.view === "person" && <PersonBoard cards={cards} hrefFor={hrefFor} today={today} />}
       {f.view === "status" && <StatusBoard tasks={tasks} hrefFor={hrefFor} today={today} />}
-      {f.view === "list" && <TaskTable tasks={tasks} hrefFor={hrefFor} today={today} />}
+      {f.view === "list" && (
+        <SelectionProvider enabled={can(user, "task.spillover")}>
+          <TaskTable tasks={tasks} hrefFor={hrefFor} today={today} />
+        </SelectionProvider>
+      )}
 
       <TaskPanelSlot
         user={user}

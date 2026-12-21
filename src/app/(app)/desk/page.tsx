@@ -18,6 +18,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { ClientLogo } from "@/components/ui/client-logo";
 import { LinkTabs } from "@/components/ui/link-tabs";
 import { TaskLink } from "@/components/tasks/task-views";
+import { SelectBox, SelectionProvider } from "@/components/tasks/spill-dialog";
+import { can } from "@/server/auth/permissions";
 import { panelHrefs, TaskPanelSlot } from "@/components/tasks/task-panel-slot";
 import { requireUser } from "@/server/auth/session";
 import { deskTabs, getCommsDesk, getExecutionDesk, type DeskTask } from "@/server/domain/task/desk";
@@ -70,14 +72,17 @@ function Row({
   hrefFor,
   today,
   aside,
+  selectable,
 }: {
   t: DeskTask;
   hrefFor: (c: string) => string;
   today: string;
   aside?: React.ReactNode;
+  selectable?: boolean;
 }) {
   return (
     <div className="flex items-center gap-2">
+      {selectable && <SelectBox id={t.id} code={t.code} />}
       {aside && <span className="w-16 shrink-0 text-right">{aside}</span>}
       <TaskLink
         task={t as unknown as ListTask}
@@ -263,18 +268,21 @@ export default async function DeskPage({ searchParams }: PageProps<"/desk">) {
               <Row key={t.id} t={t} hrefFor={hrefFor} today={today} />
             ))}
           </Panel>
-          <Panel
-            icon={CornerDownRight}
-            tone="text-warning"
-            title="Spillover queue"
-            description="Still open from an earlier month. Bulk spillover with reasons ships in Phase 3."
-            count={exec.spilloverQueue.length}
-          >
-            {exec.spilloverQueue.length === 0 && <Empty>Nothing carried over.</Empty>}
-            {exec.spilloverQueue.map((t) => (
-              <Row key={t.id} t={t} hrefFor={hrefFor} today={today} />
-            ))}
-          </Panel>
+          <SelectionProvider enabled={can(user, "task.spillover")}>
+            <Panel
+              icon={CornerDownRight}
+              tone="text-warning"
+              title="Spillover queue"
+              testId="spillover-queue"
+              description="Still open from an earlier month. Tick tasks to move them with a reason."
+              count={exec.spilloverQueue.length}
+            >
+              {exec.spilloverQueue.length === 0 && <Empty>Nothing carried over.</Empty>}
+              {exec.spilloverQueue.map((t) => (
+                <Row key={t.id} t={t} hrefFor={hrefFor} today={today} selectable />
+              ))}
+            </Panel>
+          </SelectionProvider>
         </div>
       )}
 

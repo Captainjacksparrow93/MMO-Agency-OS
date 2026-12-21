@@ -8,6 +8,26 @@ export const getSetting = cache(async <T>(key: string, fallback: T): Promise<T> 
   return (row?.value as T | undefined) ?? fallback;
 });
 
-export async function getHolidays() {
-  return getSetting<{ date: string; name: string }[]>("holidays", []);
+export type Holiday = { date: string; name: string };
+
+/** Holiday list; accepts ["2027-01-26", …] or [{ date, name }, …]. */
+export async function getHolidays(): Promise<Holiday[]> {
+  const raw = await getSetting<unknown[]>("holidays", []);
+  return raw
+    .map((h) =>
+      typeof h === "string"
+        ? { date: h, name: "Holiday" }
+        : { date: String((h as Holiday).date), name: String((h as Holiday).name ?? "Holiday") },
+    )
+    .filter((h) => /^\d{4}-\d{2}-\d{2}$/.test(h.date));
+}
+
+/** Default posting weekdays per task type (0 = Sunday … 6 = Saturday). */
+export async function getRhythmDefaults() {
+  return getSetting<Record<string, number[]>>("rhythm.defaults", {});
+}
+
+export type SpilloverReasonInfo = { label: string; clientCaused: boolean };
+export async function getSpilloverReasons() {
+  return getSetting<Record<string, SpilloverReasonInfo>>("spillover.reasons", {});
 }

@@ -23,7 +23,7 @@ import type { TaskDetail } from "@/server/domain/task/queries";
 import { PLATFORM_LABELS } from "@/server/domain/task/codes";
 import { STATUS_META } from "@/server/domain/task/status";
 import { dueLabel, formatDate, formatDateTime, todayKey } from "@/lib/date";
-import { PRIORITY_LABEL, REQUEST_CHANNEL_LABEL } from "@/lib/labels";
+import { PRIORITY_LABEL, REQUEST_CHANNEL_LABEL, SPILL_REASON_LABEL } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 import {
   SopUpdatedBanner,
@@ -96,6 +96,14 @@ function activityText(a: TaskDetail["activity"][number], people: Record<string, 
       return "cancelled the task";
     case "checklist.ticked":
       return <>ticked “{String(d.text ?? "an item")}”</>;
+    case "task.spilled":
+      return `spilled it over ${String(d.from)} → ${String(d.to)} (${SPILL_REASON_LABEL[d.reason as keyof typeof SPILL_REASON_LABEL] ?? String(d.reason)})`;
+    case "task.rescheduled":
+      return `rescheduled it ${String(d.from)} → ${String(d.to)}`;
+    case "task.split":
+      return `split it — new task ${String(d.newCode)}`;
+    case "task.flagged_spilled":
+      return `flagged it as spilled over from ${String(d.month)}`;
     case "checklist.skipped":
       return <>skipped “{String(d.text ?? "an item")}”</>;
     case "checklist.pulled_latest":
@@ -238,9 +246,13 @@ export function TaskDetailView({
             brief: t.brief,
             assigneeId: t.assigneeId,
             collaboratorIds: t.collaborators.map((c) => c.userId),
+            code: t.code,
+            open: !t.cancelledAt && !["PUBLISHED", "COMPLETED"].includes(t.status),
           }}
           people={activePeople}
           perms={{
+            spillover: perms.spillover && !t.cancelledAt,
+            split: perms.split && !t.cancelledAt,
             edit: perms.edit && !t.cancelledAt,
             assign: perms.assign && !t.cancelledAt,
             cancel: perms.cancel && !t.cancelledAt,
@@ -359,6 +371,14 @@ export function TaskDetailView({
           </Meta>
         )}
         {t.originalDueDate && <Meta label="Original due">{formatDate(t.originalDueDate)}</Meta>}
+        {(t.spilloverCount > 0 || t.spilledFromMonth) && (
+          <Meta label="Spillover">
+            <span className="text-warning text-xs" title={t.spilloverNote ?? undefined}>
+              {t.spilloverReason ? SPILL_REASON_LABEL[t.spilloverReason] : "Needs a new date"}
+              {t.spilloverCount > 1 && ` · ×${t.spilloverCount}`}
+            </span>
+          </Meta>
+        )}
         {t.revisionCount > 0 && <Meta label="Revisions">{t.revisionCount}</Meta>}
         {t.scheduledAt && <Meta label="Scheduled">{formatDateTime(t.scheduledAt)}</Meta>}
         {t.publishedUrl && (

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ClientStatus, NoteChannel } from "@/generated/prisma/enums";
+import { ClientStatus, NoteChannel, SpilloverCountsAgainst } from "@/generated/prisma/enums";
 import { optionalDateKey, optionalId, optionalText, optionalUrl } from "./common";
 
 export const CLIENT_LINK_KEYS = {
@@ -53,6 +53,7 @@ const base = {
   ),
   executionPmId: optionalId,
   commsPmId: optionalId,
+  spilloverCountsAgainst: z.enum(SpilloverCountsAgainst).default("ORIGINAL"),
 };
 
 export const CreateClientSchema = z.object({

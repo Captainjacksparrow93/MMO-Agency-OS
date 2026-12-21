@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
   BarChart3,
   CalendarDays,
   ExternalLink,
@@ -20,11 +22,12 @@ import {
 import { AssigneeTag, Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ClientLogo } from "@/components/ui/client-logo";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LinkTabs } from "@/components/ui/link-tabs";
 import { TaskTable } from "@/components/tasks/task-views";
+import { SelectionProvider } from "@/components/tasks/spill-dialog";
 import { panelHrefs, TaskPanelSlot } from "@/components/tasks/task-panel-slot";
 import { can } from "@/server/auth/permissions";
 import { requirePermission } from "@/server/auth/session";
@@ -41,10 +44,18 @@ import { CLIENT_LINK_LABELS } from "@/lib/schemas/client";
 import { formatDate, formatDateTime } from "@/lib/date";
 import { CLIENT_STATUS_LABEL, CLIENT_STATUS_TONE, NOTE_CHANNEL_LABEL } from "@/lib/labels";
 import { ArchiveClientButton, NoteForm } from "./client-bits";
+import { CalendarView, monthFromParams } from "@/components/calendar/calendar-view";
+import { PlanEditor } from "@/components/deliverables/plan-editor";
+import { ShareLink } from "@/components/deliverables/share-link";
+import { TrackBadge, TrackerTable } from "@/components/deliverables/tracker";
+import { getPlan, getTrackers } from "@/server/domain/deliverable/service";
+import { nextMonth, prevMonth } from "@/server/domain/deliverable/schedule";
+import { getRhythmDefaults } from "@/server/domain/settings";
+import { getTaskFormOptions } from "@/server/domain/task/queries";
 
 const TABS = [
-  { id: "calendar", label: "Calendar", icon: CalendarDays, phase: 3 },
-  { id: "deliverables", label: "Deliverables", icon: Target, phase: 3 },
+  { id: "calendar", label: "Calendar", icon: CalendarDays },
+  { id: "deliverables", label: "Deliverables", icon: Target },
   { id: "tasks", label: "Tasks", icon: Zap },
   { id: "reports", label: "Reports", icon: BarChart3, phase: 4 },
   { id: "health", label: "Health", icon: Gauge, phase: 4 },
@@ -71,8 +82,10 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
     if (e instanceof DomainError && e.code === "NOT_FOUND") notFound();
     throw e;
   });
-  // Calendar (default per PLAN §7.4) ships in Phase 3, so Tasks is the default for now.
-  const tab = TABS.some((t) => t.id === sp.tab) ? (sp.tab as (typeof TABS)[number]["id"]) : "tasks";
+  const tab = TABS.some((t) => t.id === sp.tab)
+    ? (sp.tab as (typeof TABS)[number]["id"])
+    : "calendar";
+  const month = monthFromParams(sp);
   const scope = TASK_SCOPES.some((s) => s.id === sp.scope) ? (sp.scope as string) : "month";
   const base = `/clients/${client.code}`;
   const { hrefFor, closeHref } = panelHrefs(base, sp);
@@ -84,6 +97,15 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
       : null,
     tab === "notes" ? getClientNotesAndActivity(user, client.id) : null,
   ]);
+  const deliverables =
+    tab === "deliverables"
+      ? await Promise.all([
+          getPlan(user, client.id, month),
+          getTrackers(user, { month, clientId: client.id }),
+          getTaskFormOptions(),
+          getRhythmDefaults(),
+        ])
+      : null;
   const drive = (client.driveLinks ?? {}) as Record<string, string>;
   const social = (client.socialLinks ?? {}) as Record<string, string>;
   const phone = client.contactPhone?.replace(/[^\d]/g, "");
@@ -278,6 +300,95 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
         }))}
       />
 
+      {tab === "calendar" && (
+        <CalendarView user={user} basePath={base} sp={sp} filters={{ month, client: client.code }}>
+          {can(user, "client.edit") && (
+            <ShareLink
+              clientId={client.id}
+              path={`/share/${client.shareToken}?month=${month}`}
+              canReset={can(user, "client.edit")}
+            />
+          )}
+        </CalendarView>
+      )}
+
+      {tab === "deliverables" &&
+        deliverables &&
+        (() => {
+          const [planData, trackers, opts, rhythm] = deliverables;
+          const tracker = trackers[0];
+          const label = formatDate(`${month}-01`).slice(3);
+          const monthHref = (m: string) => `${base}?tab=deliverables&month=${m}`;
+          return (
+            <section className="space-y-5">
+              <div className="flex items-center gap-2">
+                <Button variant="ghost" size="icon" asChild>
+                  <Link
+                    href={monthHref(prevMonth(month))}
+                    aria-label="Previous month"
+                    scroll={false}
+                  >
+                    <ChevronLeft />
+                  </Link>
+                </Button>
+                <h2 className="min-w-32 text-center text-lg font-semibold">{label}</h2>
+                <Button variant="ghost" size="icon" asChild>
+                  <Link href={monthHref(nextMonth(month))} aria-label="Next month" scroll={false}>
+                    <ChevronRight />
+                  </Link>
+                </Button>
+                {tracker && (
+                  <span className="text-fg-muted ml-2 text-sm">
+                    <b className="text-fg tabular font-mono">{tracker.pct}%</b> delivered ·{" "}
+                    <TrackBadge status={tracker.status} />
+                  </span>
+                )}
+              </div>
+              <Card>
+                <CardHeader>
+                  <div>
+                    <CardTitle>Deliverable plan</CardTitle>
+                    <CardDescription>
+                      What we promised for {label}. Copy it forward each month and adjust.
+                    </CardDescription>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <PlanEditor
+                    key={`${month}:${JSON.stringify(planData.plan?.lines.map((l) => [l.id, l.quantity, l.typeCode, l.platform, l.rhythm]) ?? [])}`}
+                    clientId={client.id}
+                    clientCode={client.code}
+                    month={month}
+                    monthLabel={label}
+                    isDefault={!!planData.plan?.isDefault}
+                    hasDefault={!!planData.defaultPlan}
+                    hasPrev={planData.months.includes(prevMonth(month))}
+                    types={opts.types.map((t) => ({ code: t.code, name: t.name }))}
+                    rhythmDefaults={rhythm}
+                    canEdit={can(user, "plan.manage")}
+                    canCreate={can(user, "task.create")}
+                    initial={(planData.plan?.lines ?? []).map((l) => ({
+                      id: l.id,
+                      platform: l.platform ?? "",
+                      typeCode: l.typeCode,
+                      quantity: l.quantity,
+                      weekdays: (l.rhythm as { weekdays?: number[] } | null)?.weekdays ?? [],
+                    }))}
+                  />
+                </CardContent>
+              </Card>
+              {tracker ? (
+                <div className="space-y-2">
+                  <h3 className="text-fg-muted text-xs font-semibold tracking-wide uppercase">
+                    Tracker
+                  </h3>
+                  <TrackerTable tracker={tracker} />
+                </div>
+              ) : null}
+            </section>
+          );
+        })()}
+
       {tab === "tasks" && tasks && (
         <section className="space-y-3">
           <LinkTabs
@@ -289,7 +400,14 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
               href: `${base}?tab=tasks&scope=${s.id}`,
             }))}
           />
-          <TaskTable tasks={tasks.tasks} hrefFor={hrefFor} today={tasks.today} showClient={false} />
+          <SelectionProvider enabled={can(user, "task.spillover")}>
+            <TaskTable
+              tasks={tasks.tasks}
+              hrefFor={hrefFor}
+              today={tasks.today}
+              showClient={false}
+            />
+          </SelectionProvider>
         </section>
       )}
 

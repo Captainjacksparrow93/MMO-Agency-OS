@@ -17,6 +17,8 @@ export type TaskChipData = {
   dueLabel?: string;
   overdue?: boolean;
   spilled?: boolean;
+  /** Tooltip for the spilled badge: reason + original date. */
+  spillTitle?: string;
   assignee?: AvatarUser | null;
 };
 
@@ -53,7 +55,7 @@ export function TaskChip({ task, className }: { task: TaskChipData; className?: 
         {task.spilled && (
           <span
             className="text-warning inline-flex shrink-0 items-center gap-0.5 text-[10px]"
-            title="Spilled over"
+            title={task.spillTitle ?? "Spilled over"}
           >
             <CornerDownRight className="size-2.5" aria-hidden /> spilled
           </span>

@@ -41,6 +41,9 @@ const LIST_SELECT = {
   dueTime: true,
   publishDate: true,
   spilloverCount: true,
+  spilloverReason: true,
+  spilledFromMonth: true,
+  originalDueDate: true,
   assigneeId: true,
   assignee: { select: PERSON },
   client: { select: { id: true, code: true, name: true } },
@@ -48,9 +51,10 @@ const LIST_SELECT = {
 
 type RawListTask = Prisma.TaskGetPayload<{ select: typeof LIST_SELECT }>;
 
-export type ListTask = Omit<RawListTask, "dueDate" | "publishDate"> & {
+export type ListTask = Omit<RawListTask, "dueDate" | "publishDate" | "originalDueDate"> & {
   dueDate: string;
   publishDate: string | null;
+  originalDueDate: string | null;
   overdue: boolean;
 };
 
@@ -60,6 +64,7 @@ function toListTask(t: RawListTask, today: string): ListTask {
     ...t,
     dueDate: due,
     publishDate: t.publishDate ? toDateKey(t.publishDate) : null,
+    originalDueDate: t.originalDueDate ? toDateKey(t.originalDueDate) : null,
     overdue: due < today && (OPEN_STATUSES as readonly string[]).includes(t.status),
   };
 }
@@ -276,6 +281,8 @@ export async function getTaskDetail(actor: Actor, code: string) {
       attach: can(actor, "task.attach", resource),
       cancel: can(actor, "task.delete", resource),
       pullLatest: can(actor, "task.work", resource) || can(actor, "task.edit", resource),
+      spillover: can(actor, "task.spillover", resource),
+      split: can(actor, "task.create") && can(actor, "task.edit", resource),
     },
     sopDiff: sopDiff
       ? {

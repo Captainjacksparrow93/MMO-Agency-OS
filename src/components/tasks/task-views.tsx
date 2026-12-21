@@ -11,7 +11,8 @@ import type { ListTask, PersonCard } from "@/server/domain/task/queries";
 import { STATUS_META, TASK_STATUSES } from "@/server/domain/task/status";
 import { ROLE_LABELS } from "@/server/auth/permissions";
 import { dueLabel, formatDate } from "@/lib/date";
-import { PRIORITY_LABEL } from "@/lib/labels";
+import { PRIORITY_LABEL, SPILL_REASON_LABEL } from "@/lib/labels";
+import { SelectBox } from "./spill-dialog";
 import { cn } from "@/lib/utils";
 
 export type HrefFor = (code: string) => string;
@@ -26,9 +27,22 @@ export function toChip(t: ListTask, today: string): TaskChipData {
     kind: t.kind,
     dueLabel: dueLabel(t.dueDate, today) + (t.dueTime ? ` ${t.dueTime}` : ""),
     overdue: t.overdue,
-    spilled: t.spilloverCount > 0,
+    spilled: t.spilloverCount > 0 || !!t.spilledFromMonth,
+    spillTitle: spillTitle(t),
     assignee: t.assignee,
   };
+}
+
+export function spillTitle(
+  t: Pick<ListTask, "spilloverReason" | "originalDueDate" | "spilloverCount" | "spilledFromMonth">,
+) {
+  if (!t.spilloverCount && !t.spilledFromMonth) return undefined;
+  const parts = [
+    t.spilloverCount ? `Spilled ×${t.spilloverCount}` : "Spilled over — needs a new date",
+  ];
+  if (t.spilloverReason) parts.push(SPILL_REASON_LABEL[t.spilloverReason]);
+  if (t.originalDueDate) parts.push(`originally due ${formatDate(t.originalDueDate)}`);
+  return parts.join(" · ");
 }
 
 export function TaskLink({
@@ -220,6 +234,7 @@ export function TaskTable({
       <table className="w-full min-w-[760px] text-sm">
         <thead>
           <tr className="text-fg-subtle border-border border-b text-left text-[11px] tracking-wide uppercase">
+            <th className="w-0 pl-3" aria-label="Select" />
             <th className="px-4 py-2.5 font-medium">Task</th>
             {showClient && <th className="px-3 py-2.5 font-medium">Client</th>}
             <th className="px-3 py-2.5 font-medium">Status</th>
@@ -236,6 +251,9 @@ export function TaskTable({
               className="border-border hover:bg-surface-hover/60 border-b last:border-0"
               data-task-code={t.code}
             >
+              <td className="w-0 pl-3">
+                <SelectBox id={t.id} code={t.code} />
+              </td>
               <td className="max-w-[28rem] px-4 py-2">
                 <Link href={hrefFor(t.code)} scroll={false} className="group block">
                   <span className="flex items-center gap-2">
@@ -243,8 +261,10 @@ export function TaskTable({
                     {t.kind === "ADHOC" && (
                       <span className="text-status-review text-[10px] font-semibold">AD-HOC</span>
                     )}
-                    {t.spilloverCount > 0 && (
-                      <span className="text-warning text-[10px]">spilled</span>
+                    {(t.spilloverCount > 0 || t.spilledFromMonth) && (
+                      <span className="text-warning text-[10px]" title={spillTitle(t)}>
+                        ↪ spilled
+                      </span>
                     )}
                   </span>
                   <span className="group-hover:text-accent flex items-center gap-1.5 truncate">

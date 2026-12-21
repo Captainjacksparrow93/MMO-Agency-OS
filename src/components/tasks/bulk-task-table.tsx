@@ -1,9 +1,11 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  BookmarkPlus,
+  CopyPlus,
   ClipboardPaste,
   Copy,
   Loader2,
@@ -12,11 +14,16 @@ import {
   Trash2,
   Wand2,
 } from "lucide-react";
-import { createTasksAction } from "@/app/(app)/tasks/actions";
+import {
+  copyLastMonthRowsAction,
+  createTasksAction,
+  planRowsAction,
+  saveTemplateAction,
+} from "@/app/(app)/tasks/actions";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
-import { Label, Textarea } from "@/components/ui/input";
+import { Input, Label, Textarea } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import { PLATFORM_LABELS } from "@/server/domain/task/codes";
 import { emptyRow, parseSheetPaste, ROW_COLUMNS, type DraftRow } from "@/server/domain/task/rows";
@@ -55,11 +62,19 @@ export function BulkTaskTable({
   types,
   users,
   today,
+  defaultMonth,
+  templates = [],
+  autoGenerate = false,
 }: {
   client: { id: string; code: string; name: string };
   types: TypeOpt[];
   users: UserOpt[];
   today: string;
+  /** Month used by "Generate from plan" / "Copy last month" (YYYY-MM). */
+  defaultMonth: string;
+  templates?: { id: string; name: string; rows: unknown }[];
+  /** Arrived from the Deliverables tab: load the plan rows straight away. */
+  autoGenerate?: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -76,6 +91,67 @@ export function BulkTaskTable({
   const [pasteText, setPasteText] = useState("");
   const [pending, start] = useTransition();
   const ctx = useMemo(() => ({ types, users, today }), [types, users, today]);
+  const [month, setMonth] = useState(defaultMonth);
+  const [note, setNote] = useState<string | null>(null);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [templateName, setTemplateName] = useState("");
+  const [loading, setLoading] = useState<string | null>(null);
+
+  const addRows = (incoming: DraftRow[], label: string) => {
+    if (!incoming.length) return;
+    setRows((rs) => {
+      const kept = rs.filter((r) => r.typeCode || r.topic || r.brief || r.assigneeId || r.dueDate);
+      return [...kept, ...incoming.map(withKey)];
+    });
+    setRowErrors({});
+    setWarnings([]);
+    setProblems([]);
+    toast({ title: `${label}: ${incoming.length} row${incoming.length === 1 ? "" : "s"} added` });
+  };
+  const loadRows = async (kind: "plan" | "copy") => {
+    setLoading(kind);
+    const res = await (kind === "plan" ? planRowsAction : copyLastMonthRowsAction)({
+      clientId: client.id,
+      month,
+    });
+    setLoading(null);
+    if (!res.ok) {
+      toast({ title: res.error, tone: "error" });
+      return;
+    }
+    setNote(res.data.note);
+    addRows(res.data.rows, kind === "plan" ? "Generated from plan" : "Copied last month");
+  };
+  const applyTemplate = (id: string) => {
+    const t = templates.find((x) => x.id === id);
+    if (!t) return;
+    addRows(
+      (t.rows as DraftRow[]).map((r) => ({ ...emptyRow(), ...r, dueDate: "", publishDate: "" })),
+      `Template “${t.name}”`,
+    );
+    setNote("Template rows have no dates yet: set due and publish dates before creating.");
+  };
+  const saveTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await saveTemplateAction({
+      clientId: client.id,
+      name: templateName,
+      rows: filled.map((r) => ({ ...r, key: undefined })),
+    });
+    if (res.ok) {
+      toast({ title: res.message ?? "Template saved" });
+      setSaveOpen(false);
+      setTemplateName("");
+    } else toast({ title: res.fieldErrors?.name ?? res.error, tone: "error" });
+  };
+  const autoRan = useRef(false);
+  useEffect(() => {
+    if (autoGenerate && !autoRan.current) {
+      autoRan.current = true;
+      void loadRows("plan");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoGenerate]);
 
   const filled = rows.filter((r) => r.typeCode || r.topic || r.brief || r.assigneeId || r.dueDate);
 
@@ -167,17 +243,49 @@ export function BulkTaskTable({
         <Button variant="secondary" size="sm" onClick={() => setPasteOpen(true)}>
           <ClipboardPaste /> Paste from sheet
         </Button>
-        {["Generate from plan", "Copy last month", "Apply template"].map((l) => (
-          <Button
-            key={l}
-            variant="ghost"
-            size="sm"
-            disabled
-            title="Ships in Phase 3 with Deliverable Plans"
+        <span className="bg-border mx-1 hidden h-6 w-px sm:block" />
+        <input
+          type="month"
+          aria-label="Month to plan"
+          value={month}
+          onChange={(e) => setMonth(e.target.value)}
+          className="border-border bg-bg-elevated/70 text-fg h-8 rounded-lg border px-2 text-xs"
+        />
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => loadRows("plan")}
+          disabled={!!loading}
+          data-testid="generate-from-plan"
+        >
+          {loading === "plan" ? <Loader2 className="animate-spin" /> : <Wand2 />} Generate from plan
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => loadRows("copy")} disabled={!!loading}>
+          {loading === "copy" ? <Loader2 className="animate-spin" /> : <CopyPlus />} Copy last month
+        </Button>
+        {templates.length > 0 && (
+          <select
+            aria-label="Apply template"
+            className="border-border bg-bg-elevated/70 text-fg-muted h-8 rounded-lg border px-2 text-xs"
+            value=""
+            onChange={(e) => applyTemplate(e.target.value)}
           >
-            <Wand2 /> {l} <span className="font-mono text-[9px]">P3</span>
-          </Button>
-        ))}
+            <option value="">Apply template…</option>
+            {templates.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        )}
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setSaveOpen(true)}
+          disabled={!filled.length}
+        >
+          <BookmarkPlus /> Save as template
+        </Button>
         <p className="text-fg-subtle w-full text-xs">
           Tip: copy rows in Google Sheets/Excel and press Ctrl/⌘+V anywhere in the table. Column
           order:{" "}
@@ -185,6 +293,15 @@ export function BulkTaskTable({
           Dates like 15/01/2027 or 15 Jan work.
         </p>
       </div>
+
+      {note && (
+        <p
+          className="border-accent/30 bg-accent/[0.07] rounded-lg border px-3 py-2 text-xs"
+          data-testid="rows-note"
+        >
+          {note}
+        </p>
+      )}
 
       {problems.length > 0 && (
         <div className="border-warning/30 bg-warning/10 rounded-lg border px-3 py-2 text-xs">
@@ -231,7 +348,17 @@ export function BulkTaskTable({
                     w.length && "bg-warning/[0.04]",
                   )}
                 >
-                  <td className="text-fg-subtle px-2 py-2 font-mono text-xs">{i + 1}</td>
+                  <td className="text-fg-subtle px-2 py-2 font-mono text-xs">
+                    {i + 1}
+                    {r.deliverableLineId && (
+                      <span
+                        className="text-accent block text-[9px]"
+                        title="Fulfils a line of the deliverable plan"
+                      >
+                        plan
+                      </span>
+                    )}
+                  </td>
                   <td className="px-1 py-1">
                     <select
                       aria-label={`Row ${i + 1} type`}
@@ -513,6 +640,34 @@ export function BulkTaskTable({
             </Button>
           </div>
         </div>
+      </Dialog>
+      <Dialog
+        open={saveOpen}
+        onClose={() => setSaveOpen(false)}
+        title="Save rows as a template"
+        description="Types, platforms, assignees, priorities and briefs are saved. Dates are not."
+      >
+        <form onSubmit={saveTemplate} className="space-y-3">
+          <div>
+            <Label htmlFor="tpl-name">Template name</Label>
+            <Input
+              id="tpl-name"
+              value={templateName}
+              onChange={(e) => setTemplateName(e.target.value)}
+              placeholder="Festive week burst"
+              required
+              minLength={2}
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={() => setSaveOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit">
+              <BookmarkPlus /> Save template
+            </Button>
+          </div>
+        </form>
       </Dialog>
     </div>
   );

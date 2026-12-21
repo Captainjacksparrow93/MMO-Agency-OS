@@ -178,3 +178,13 @@ Every write goes through `src/server/domain/*` (Zod-validated, permission-checke
 - **PM Desk** (`/desk`): Execution (internal review queue, most-failed items, workload by person, unassigned, spillover queue) and Client Comms (send to client, waiting on client, ready to schedule, today’s publishes, clients with no update in 7+ days, client-caused spillovers), scoped to “my clients” by default.
 
 Schema change: `Task.sentToClientAt` and the `ChecklistFailure` table (migration `20261221095911_phase2_review_handoff`). Apply with `pnpm db:deploy` on any environment.
+
+## What's built (Phase 3: deliverables & spillover)
+
+- **Deliverable plans** (client → Deliverables tab): lines per platform + type with quantity and posting rhythm (weekdays). Copy the package default or last month into a new month; mark a month as the package default.
+- **Generate tasks from plan**: draft rows for everything planned but not yet created, spread by rhythm (skipping holidays, due 2 working days before publish, usual assignee pre-filled). The PM reviews them in the bulk table before creating. The bulk table also does **Copy last month** and **templates** (save / apply).
+- **Deliverables tracker**: per client (planned, in progress, in review, approved, published, spilled, on-track/behind/at-risk) and **all clients on one screen** (`/deliverables`), most behind first. The Command Center lists clients that are behind.
+- **Calendars**: client calendar (default client tab) and master **Brand calendar** (`/calendar`) with filters by client, PM, assignee, platform and status. Status-coloured chips with code, platform, type and assignee; legend with counts; **drag to reschedule** within the month; dropping into another month asks for a spillover reason. Agenda list on phones.
+- **Client share link**: read-only calendar at `/share/{token}` (no login; no assignees or internal codes); PMs can reset the link.
+- **Spillover**: bulk action (task lists, PM Desk spillover queue, calendar drag, task detail) moving tasks to a date or by N days with a required reason (note required for "Other"). Keeps `originalDueDate`, bumps `spilloverCount`, records `spilledFromMonth`; client setting decides whether it counts against the original or the new month. "↪ spilled" badges show reason and original date. Tasks can also be **split**.
+- **Daily job** `GET /api/cron/daily` (Bearer `CRON_SECRET`): overdue flags, flags unfinished tasks of a finished month as spilled, dispatches events. `vercel.json` runs it at 06:00 IST.

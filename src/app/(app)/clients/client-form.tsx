@@ -28,6 +28,7 @@ export type ClientFormValues = {
   contactEmail?: string | null;
   executionPmId?: string | null;
   commsPmId?: string | null;
+  spilloverCountsAgainst?: string;
 };
 
 type Pm = { id: string; name: string };
@@ -180,6 +181,19 @@ export function ClientForm({
               ))}
             </Select>
             <FieldError>{fe.commsPmId}</FieldError>
+          </div>
+          <div className="sm:col-span-2">
+            <Label htmlFor="spilloverCountsAgainst">Spilled work counts against</Label>
+            <Select
+              id="spilloverCountsAgainst"
+              name="spilloverCountsAgainst"
+              defaultValue={initial.spilloverCountsAgainst ?? "ORIGINAL"}
+            >
+              <option value="ORIGINAL">
+                The original month (trackers show the real shortfall)
+              </option>
+              <option value="NEW">The new month (carry it forward)</option>
+            </Select>
           </div>
           {field("contactName", "Client contact")}
           {field("contactPhone", "WhatsApp / phone", { type: "tel", placeholder: "+91 98…" })}
