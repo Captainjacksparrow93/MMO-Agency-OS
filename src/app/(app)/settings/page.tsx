@@ -3,15 +3,20 @@ import { requirePermission } from "@/server/auth/session";
 import { listTaskTypes, listUsers } from "@/server/domain/user/service";
 import { HealthSettingsForm, TaskTypesTable, UsersTable } from "./settings-client";
 import { getHealthConfig } from "@/server/domain/health/service";
+import { listWebhooks } from "@/server/domain/webhook/service";
+import { AGENT_SCOPES, listAgents } from "@/server/domain/agent/service";
+import { AgentsPanel, WebhooksPanel } from "@/components/automation/automation-settings";
 
 export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   const user = await requirePermission("settings.manage");
-  const [users, types, health] = await Promise.all([
+  const [users, types, health, hooks, agents] = await Promise.all([
     listUsers(user),
     listTaskTypes(),
     getHealthConfig(),
+    listWebhooks(user),
+    listAgents(user),
   ]);
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -63,6 +68,34 @@ export default async function SettingsPage() {
               isActive: t.isActive,
             }))}
           />
+        </CardContent>
+      </Card>
+      <Card id="webhooks">
+        <CardHeader>
+          <div>
+            <CardTitle>Webhooks (n8n)</CardTitle>
+            <CardDescription>
+              Outbound events: task changes, notifications and digests for WhatsApp/email, health
+              changes.
+            </CardDescription>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <WebhooksPanel hooks={hooks} />
+        </CardContent>
+      </Card>
+      <Card id="api">
+        <CardHeader>
+          <div>
+            <CardTitle>API keys & agents</CardTitle>
+            <CardDescription>
+              REST API at <code className="font-mono">/api/v1</code> (open it for the endpoint list
+              and JSON schemas).
+            </CardDescription>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <AgentsPanel agents={agents} scopes={AGENT_SCOPES} />
         </CardContent>
       </Card>
     </div>

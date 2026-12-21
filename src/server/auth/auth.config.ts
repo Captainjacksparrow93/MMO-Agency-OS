@@ -6,7 +6,15 @@ import type { NextAuthConfig } from "next-auth";
  * re-loaded from the DB on every server request (see session.ts), so role
  * changes and deactivation apply immediately.
  */
-export const PUBLIC_PATHS = ["/login", "/share", "/api/auth", "/api/health", "/api/cron"];
+// /api/v1 authenticates with API keys (agents/tools), not the session cookie.
+export const PUBLIC_PATHS = [
+  "/login",
+  "/share",
+  "/api/auth",
+  "/api/health",
+  "/api/cron",
+  "/api/v1",
+];
 
 export const authConfig = {
   pages: { signIn: "/login" },

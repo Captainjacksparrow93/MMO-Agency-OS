@@ -54,6 +54,8 @@ export const ACTIONS = [
   "health.view",
   "health.rate",
   "workload.view",
+  // automation / API (agents get these as scopes; Admin has everything)
+  "events.read",
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];

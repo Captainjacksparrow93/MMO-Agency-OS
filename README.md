@@ -195,3 +195,13 @@ Schema change: `Task.sentToClientAt` and the `ChecklistFailure` table (migration
 - **Monthly reports** (`/reports`, client → Reports tab): automatic section (planned vs delivered, published list with links, on-time %, revisions, spillovers with reasons, ad-hoc work with billable highlighted) + manual performance numbers and notes. Saving freezes a **version** (history list). **Download PDF** uses the browser's print-to-PDF with a print stylesheet (A4, light, Monk Media One branding); no PDF library or server rendering needed.
 - **Team** (`/team`): per person open/overdue load, completed this month, on-time %, **SOP first-pass rate** (approved internally without an internal revision), failed checklist items and spillovers by cause.
 - **⌘K command palette** (tasks by code or title, clients, people, pages, quick create) and shortcuts: `N` new tasks, `/` search, `G` then `H/T/C/K/L/D/S/M/R/E` to jump, `?` for the list.
+
+## What's built (Phase 5: automation & agent readiness)
+
+- **Outbox dispatcher** delivers every domain event to in-app handlers (health, notifications) and **outbound webhooks** (Settings → Webhooks): HMAC-signed, per-webhook delivery log, retried until success without re-sending to webhooks that already got it. Runs right after each change (`after()`) and in the daily job.
+- **Notifications**: bell with unread count; nudges for assignment, @mentions, review waiting, client hand-off, changes requested and spillovers. Each person picks WhatsApp/email channels, kinds and the **6:00 IST morning digest** under Account → Notifications; those go to n8n as `notification.created` / `notification.digest`.
+- **`/api/v1` + API keys** (Settings → API keys & agents): agents are a real actor type with scopes (permission actions or `area.*`), the same state machine and checklist gates, and attributed activity. `GET /api/v1` is a machine-readable index with JSON Schemas from the Zod contracts (ready as agent tool definitions). `GET /api/v1/events` lets agents poll the outbox.
+- See [`docs/n8n.md`](./docs/n8n.md) for wiring n8n (signature check, WhatsApp/email flow, API examples).
+- Not built: **Postiz** integration (optional in the plan; needs a Postiz instance and approval to add that service).
+
+Env: `APP_URL` (absolute links in messages). Schema change: migration `20261221160022_phase5_automation`.

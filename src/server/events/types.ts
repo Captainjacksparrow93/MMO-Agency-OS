@@ -36,6 +36,37 @@ export type DomainEventMap = {
   "client.health_changed": { clientId: string; month: string; score: number; previous?: number };
   "client.archived": { clientId: string };
   "client.note_added": { clientId: string; noteId: string };
+  "notification.created": {
+    notificationId: string;
+    userId: string;
+    kind: string;
+    title: string;
+    body: string | null;
+    url: string | null;
+    recipient: {
+      name: string;
+      email: string;
+      phone: string | null;
+      channels: { email: boolean; whatsapp: boolean };
+    };
+  };
+  "notification.digest": {
+    userId: string;
+    date: string;
+    recipient: {
+      name: string;
+      email: string;
+      phone: string | null;
+      channels: { email: boolean; whatsapp: boolean };
+    };
+    text: string;
+    sections: {
+      title: string;
+      items: { code: string; title: string; url: string; due?: string }[];
+    }[];
+  };
+  "agent.created": { agentId: string; scopes: string[] };
+  "webhook.updated": { webhookId: string };
   "user.created": { userId: string };
   "user.updated": { userId: string; fields: string[] };
   "task_type.updated": { code: string; fields: string[] };

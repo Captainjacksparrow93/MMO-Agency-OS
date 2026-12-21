@@ -146,6 +146,8 @@ model User {
   avatarUrl      String?
   title          String? // e.g. "Video Editor"
   dailyTaskLimit Int       @default(6)
+  phone          String? // WhatsApp number for nudges sent via n8n
+  notifyPrefs    Json? // see src/server/domain/notify/prefs.ts
   isActive       Boolean   @default(true)
   lastLoginAt    DateTime?
   createdAt      DateTime  @default(now())
@@ -161,16 +163,20 @@ model User {
   sopVersions      SopVersion[]
   clientNotes      ClientNote[]
   reports          Report[]
+  notifications    Notification[]
 
   @@index([isActive])
 }
 
 /// Future: non-human actor with scoped API permissions.
 model Agent {
-  id         String    @id @default(cuid())
-  name       String
-  scopes     String[] // e.g. ["task:read", "task:transition", "checklist:review"]
-  apiKeyHash String    @unique
+  id          String    @id @default(cuid())
+  name        String
+  description String?
+  scopes      String[] // permission actions, e.g. ["task.view", "task.comment"] or "task.*"
+  apiKeyHash  String    @unique // sha256 of the full key; the key itself is shown once
+  keyPrefix   String? // first characters, to recognise a key in the UI
+  createdById String?
   isActive   Boolean   @default(true)
   lastUsedAt DateTime?
   createdAt  DateTime  @default(now())
@@ -611,4 +617,64 @@ model Setting {
   key       String   @id
   value     Json
   updatedAt DateTime @updatedAt
+}
+
+// ─────────────────────────────────────────────────────────────
+// Automation (Phase 5)
+// ─────────────────────────────────────────────────────────────
+
+/// Outbound webhook (n8n and friends). Receives outbox events, signed with HMAC.
+model Webhook {
+  id                  String    @id @default(cuid())
+  name                String
+  url                 String
+  secret              String // HMAC-SHA256 signing secret
+  events              String[] // event types, "task.*" prefixes or "*"
+  isActive            Boolean   @default(true)
+  lastDeliveryAt      DateTime?
+  lastStatus          Int?
+  consecutiveFailures Int       @default(0)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  deletedAt           DateTime?
+
+  deliveries WebhookDelivery[]
+}
+
+model WebhookDelivery {
+  id         String   @id @default(cuid())
+  webhookId  String
+  eventId    String
+  eventType  String
+  attempt    Int
+  statusCode Int?
+  ok         Boolean
+  error      String?
+  durationMs Int
+  createdAt  DateTime @default(now())
+
+  webhook Webhook @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+
+  @@index([webhookId, createdAt])
+  @@index([eventId])
+}
+
+/// In-app notification (bell). The same notification is forwarded to n8n as a
+/// `notification.created` event for WhatsApp/email delivery.
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  type      String // assigned | mentioned | review | revision | digest | ...
+  title     String
+  body      String?
+  href      String?
+  taskId    String?
+  eventId   String? // source domain event (idempotency)
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, eventId, type])
+  @@index([userId, readAt, createdAt])
 }

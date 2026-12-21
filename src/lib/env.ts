@@ -15,6 +15,10 @@ const EnvSchema = z.object({
   BLOB_READ_WRITE_TOKEN: z.string().optional(),
   EMAIL_DRIVER: z.enum(["console", "webhook"]).default("console"),
   EMAIL_WEBHOOK_URL: z.string().url().optional(),
+  /** Public base URL used in links sent outside the app (WhatsApp/email via n8n). */
+  APP_URL: z.string().url().optional(),
+  /** Local testing only: allow http:// and private/loopback webhook URLs in production mode. */
+  WEBHOOK_ALLOW_PRIVATE: z.enum(["0", "1"]).optional(),
   CRON_SECRET: z.string().optional(),
 });
 

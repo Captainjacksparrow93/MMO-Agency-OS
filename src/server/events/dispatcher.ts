@@ -11,12 +11,16 @@ import type { DomainEventType } from "./types";
  * Phase 5 registers handlers for outbound webhooks (n8n), notifications and
  * agent triggers. In Phase 0 there are none, so events are simply marked done.
  */
-type Handler = (event: {
+export type OutboxEvent = {
   id: string;
   type: string;
   payload: unknown;
   createdAt: Date;
-}) => Promise<void>;
+  actorType: string;
+  actorId: string | null;
+  attempts: number;
+};
+type Handler = (event: OutboxEvent) => Promise<void>;
 
 const handlers = new Map<DomainEventType | "*", Handler[]>();
 
@@ -26,9 +30,10 @@ export function onEvent(type: DomainEventType | "*", handler: Handler) {
 
 const MAX_ATTEMPTS = 8;
 
-export async function dispatchPendingEvents(limit = 100) {
+export async function dispatchPendingEvents(limit = 100, opts: { freshOnly?: boolean } = {}) {
   const events = await db.domainEvent.findMany({
-    where: { processedAt: null, attempts: { lt: MAX_ATTEMPTS } },
+    // freshOnly: follow-up rounds handle newly emitted events without re-trying failures again.
+    where: { processedAt: null, attempts: opts.freshOnly ? 0 : { lt: MAX_ATTEMPTS } },
     orderBy: { createdAt: "asc" },
     take: limit,
   });

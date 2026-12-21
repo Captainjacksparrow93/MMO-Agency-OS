@@ -72,6 +72,9 @@ async function wipe() {
   // Order matters for FKs.
   await db.$transaction([
     db.taskChecklistItem.deleteMany(),
+    db.notification.deleteMany(),
+    db.webhookDelivery.deleteMany(),
+    db.webhook.deleteMany(),
     db.checklistFailure.deleteMany(),
     db.comment.deleteMany(),
     db.taskFile.deleteMany(),

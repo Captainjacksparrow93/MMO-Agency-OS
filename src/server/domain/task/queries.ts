@@ -250,6 +250,20 @@ export async function getTaskDetail(actor: Actor, code: string) {
     }),
   ]);
   const peopleById = Object.fromEntries(people.map((p) => [p.id, p]));
+  const agentIds = [
+    ...activity.filter((a) => a.actorType === "AGENT" && a.actorId).map((a) => a.actorId!),
+    ...task.comments.filter((c) => c.authorType === "AGENT").map((c) => c.authorId),
+  ];
+  const agentsById = agentIds.length
+    ? Object.fromEntries(
+        (
+          await db.agent.findMany({
+            where: { id: { in: agentIds } },
+            select: { id: true, name: true },
+          })
+        ).map((a) => [a.id, a.name]),
+      )
+    : {};
   const resource = {
     assigneeId: task.assigneeId,
     collaboratorIds,
@@ -271,6 +285,7 @@ export async function getTaskDetail(actor: Actor, code: string) {
     remaining: snapshot.requiredChecklistRemaining,
     activity,
     peopleById,
+    agentsById: agentsById as Record<string, string>,
     activePeople: people.filter((p) => p.isActive),
     perms: {
       edit: can(actor, "task.edit", resource),

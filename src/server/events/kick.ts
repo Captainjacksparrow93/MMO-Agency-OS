@@ -11,7 +11,11 @@ export function kickDispatcher() {
   registerHandlers();
   after(async () => {
     try {
-      await dispatchPendingEvents(50);
+      // A few rounds: handlers can emit follow-up events (e.g. notification.created).
+      for (let i = 0; i < 3; i++) {
+        const r = await dispatchPendingEvents(50, { freshOnly: i > 0 });
+        if (!r.picked) break;
+      }
     } catch (err) {
       console.error("[events] dispatch after action failed", err);
     }

@@ -523,7 +523,10 @@ export function TaskDetailView({
                 <div className="min-w-0 flex-1">
                   <p className="text-xs">
                     <span className="font-medium" style={{ color: author?.colour }}>
-                      {author?.name ?? (c.authorType === "AGENT" ? "Agent" : "System")}
+                      {author?.name ??
+                        (c.authorType === "AGENT"
+                          ? `🤖 ${detail.agentsById[c.authorId] ?? "Agent"}`
+                          : "System")}
                     </span>{" "}
                     <span className="text-fg-subtle font-mono">{formatDateTime(c.createdAt)}</span>
                   </p>
@@ -546,7 +549,7 @@ export function TaskDetailView({
                   {a.actorType === "USER"
                     ? nameOf(a.actorId)
                     : a.actorType === "AGENT"
-                      ? "Agent"
+                      ? `🤖 ${detail.agentsById[a.actorId ?? ""] ?? "Agent"}`
                       : "System"}
                 </span>{" "}
                 {activityText(a, peopleById)}
