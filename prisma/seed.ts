@@ -72,6 +72,7 @@ async function wipe() {
   // Order matters for FKs.
   await db.$transaction([
     db.taskChecklistItem.deleteMany(),
+    db.checklistFailure.deleteMany(),
     db.comment.deleteMany(),
     db.taskFile.deleteMany(),
     db.taskCollaborator.deleteMany(),
@@ -1021,6 +1022,108 @@ async function main() {
         authorId: users.pmexec!.id,
         body: "Please tighten the hook and re-check the client instructions panel.",
       },
+    });
+  }
+
+  // ── Phase 2: client hand-off, failure history, one SOP update ──
+  // Client-stage reviews: most already sent to the client a few days ago.
+  const clientStage = await db.task.findMany({
+    where: { status: "IN_REVIEW", reviewStage: "CLIENT" },
+    select: { id: true },
+  });
+  for (const t of clientStage) {
+    if (!chance(0.65)) continue;
+    const daysAgo = Math.floor(rand() * 5);
+    await db.task.update({
+      where: { id: t.id },
+      data: {
+        sentToClientAt: new Date(fromDateKey(addDays(TODAY, -daysAgo)).getTime() + 6 * 3600_000),
+      },
+    });
+  }
+  // Failure history: tasks that went through internal revision failed some items.
+  const revised = await db.task.findMany({
+    where: {
+      OR: [{ revisionCount: { gt: 0 }, revisionSource: "INTERNAL" }, { status: "REVISION" }],
+    },
+    select: {
+      id: true,
+      dueDate: true,
+      checklist: {
+        select: { id: true, sopItemId: true, sopKind: true, textSnapshot: true, phase: true },
+      },
+    },
+  });
+  const notes = [
+    "Logo placement off",
+    "Caption missing the CTA",
+    "Safe zones ignored on the cover",
+    "Wrong brand font",
+    "Client rule missed",
+  ];
+  for (const t of revised) {
+    const items = t.checklist.filter((c) => c.phase === "SUBMIT");
+    if (!items.length) continue;
+    // Bias towards a few "usual suspects" so the most-failed list tells a story.
+    const weighted = items.filter((c) =>
+      /safe zone|caption|font|logo|red|disclaimer|hook/i.test(c.textSnapshot),
+    );
+    const pool = weighted.length && chance(0.7) ? weighted : items;
+    const n = chance(0.35) ? 2 : 1;
+    const due = fromDateKey(
+      addDays(TODAY, 0) < t.dueDate.toISOString().slice(0, 10)
+        ? TODAY
+        : t.dueDate.toISOString().slice(0, 10),
+    );
+    const at = new Date(due.getTime() - Math.floor(rand() * 3) * 86_400_000 + 5 * 3600_000);
+    const picked = [...new Set(Array.from({ length: n }, () => pick(pool)))];
+    await db.checklistFailure.createMany({
+      data: picked.map((c) => ({
+        taskId: t.id,
+        checklistItemId: c.id,
+        sopItemId: c.sopItemId,
+        sopKind: c.sopKind,
+        text: c.textSnapshot,
+        note: pick(notes),
+        reviewerType: "USER" as const,
+        reviewerId: users.pmexec!.id,
+        createdAt: at,
+      })),
+    });
+  }
+  // The Post SOP gets a v2 so open tasks show "SOP updated — Pull latest".
+  const postSop = await db.sop.findFirst({
+    where: { kind: "STANDARD", title: "Post SOP" },
+    include: { items: true },
+  });
+  if (postSop) {
+    await db.sopItem.create({
+      data: {
+        sopId: postSop.id,
+        text: "Alt text written for accessibility",
+        order: postSop.items.length,
+        isRequired: false,
+      },
+    });
+    const v2 = await db.sop.update({
+      where: { id: postSop.id },
+      data: { version: 2 },
+      include: { items: true },
+    });
+    await db.sopVersion.create({
+      data: {
+        sopId: v2.id,
+        version: 2,
+        snapshot: { ...v2, changeNote: "Accessibility pass agreed in the team meeting" } as never,
+        changedById: users.pmexec!.id,
+      },
+    });
+    await db.task.updateMany({
+      where: {
+        status: { in: ["IN_PROGRESS", "REVISION", "IN_REVIEW", "ON_HOLD"] },
+        checklist: { some: { sopItem: { sopId: postSop.id } } },
+      },
+      data: { sopOutdated: true },
     });
   }
 

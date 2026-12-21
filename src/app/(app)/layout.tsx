@@ -9,14 +9,17 @@ import { requireUser } from "@/server/auth/session";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
-  const allowed = NAV.filter((n) => !n.permission || can(user, n.permission)).map((n) => n.href);
+  const allowed = NAV.filter(
+    (n) =>
+      (!n.permission || can(user, n.permission)) && (!n.anyOf || n.anyOf.some((a) => can(user, a))),
+  ).map((n) => n.href);
   return (
     <ToastProvider>
       <div className="flex min-h-dvh">
         <aside className="border-border bg-bg-elevated/60 sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-8 border-r p-4 backdrop-blur-xl lg:flex">
           <SidebarBrand />
           <SidebarNav allowed={allowed} />
-          <p className="text-fg-subtle mt-auto px-2 font-mono text-[10px]">v0.2 · Phase 1</p>
+          <p className="text-fg-subtle mt-auto px-2 font-mono text-[10px]">v0.3 · Phase 2</p>
         </aside>
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="border-border bg-bg/70 sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b px-4 backdrop-blur-xl sm:px-6">

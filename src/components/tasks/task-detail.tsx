@@ -11,6 +11,8 @@ import {
   Paperclip,
   History,
   ListChecks,
+  RotateCcw,
+  ShieldAlert,
   Zap,
 } from "lucide-react";
 import { AssigneeTag, Avatar } from "@/components/ui/avatar";
@@ -24,6 +26,7 @@ import { dueLabel, formatDate, formatDateTime, todayKey } from "@/lib/date";
 import { PRIORITY_LABEL, REQUEST_CHANNEL_LABEL } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 import {
+  SopUpdatedBanner,
   CaptionEditor,
   Checklist,
   CommentBody,
@@ -45,9 +48,10 @@ function waitingOn(d: TaskDetail): string {
     case "IN_PROGRESS":
       return `${who} is working on it.`;
     case "IN_REVIEW":
-      return t.reviewStage === "CLIENT"
-        ? "Waiting on client approval (Client Comms PM)."
-        : "Waiting on internal review (Execution PM).";
+      if (t.reviewStage !== "CLIENT") return "Waiting on internal review (Execution PM).";
+      return t.sentToClientAt
+        ? `Sent to the client ${formatDateTime(t.sentToClientAt)} — waiting on their approval.`
+        : "Approved internally — waiting for the Client Comms PM to send it to the client.";
     case "REVISION":
       return `${who} is making revisions.`;
     case "ON_HOLD":
@@ -71,7 +75,10 @@ function activityText(a: TaskDetail["activity"][number], people: Record<string, 
     case "task.created":
       return "created the task";
     case "task.status_changed":
-      if (a.fromStatus === a.toStatus) return "approved internally and sent to the client";
+      if (a.fromStatus === a.toStatus)
+        return d.transition === "send_to_client"
+          ? "marked it sent to the client"
+          : "approved it internally → client review";
       return (
         <>
           moved it{" "}
@@ -89,6 +96,10 @@ function activityText(a: TaskDetail["activity"][number], people: Record<string, 
       return "cancelled the task";
     case "checklist.ticked":
       return <>ticked “{String(d.text ?? "an item")}”</>;
+    case "checklist.skipped":
+      return <>skipped “{String(d.text ?? "an item")}”</>;
+    case "checklist.pulled_latest":
+      return `pulled the latest SOP (${String(d.added)} new, ${String(d.changed)} changed, ${String(d.removed)} removed)`;
     case "checklist.unticked":
       return <>unticked “{String(d.text ?? "an item")}”</>;
     case "comment.created":
@@ -146,11 +157,12 @@ export function TaskDetailView({
   const { task: t, perms, peopleById } = detail;
   const today = todayKey();
   const nameOf = (id: string | null) => (id ? (peopleById[id]?.name ?? "Someone") : "System");
-  const submitItems = t.checklist.filter((c) => c.phase === "SUBMIT");
-  const rows: ChecklistRow[] = submitItems.map((c) => ({
+  const rows: ChecklistRow[] = t.checklist.map((c) => ({
     id: c.id,
     text: c.textSnapshot,
     kind: c.sopKind,
+    phase: c.phase,
+    skippedReason: c.skippedReason,
     required: c.isRequired,
     helpUrl: c.helpUrl,
     checked: !!c.checkedAt,
@@ -160,6 +172,14 @@ export function TaskDetailView({
       : null,
   }));
   const canTick = perms.work && (t.status === "IN_PROGRESS" || t.status === "REVISION");
+  const inInternalReview = t.status === "IN_REVIEW" && t.reviewStage === "INTERNAL";
+  const failOptions = t.checklist.map((c) => ({
+    id: c.id,
+    text: c.textSnapshot,
+    kind: c.sopKind,
+    phase: c.phase,
+  }));
+  const rounds = groupFailures(detail.failures);
   const activePeople = detail.activePeople.map((p) => ({ id: p.id, name: p.name }));
 
   return (
@@ -238,7 +258,32 @@ export function TaskDetailView({
           status={t.status}
           transitions={detail.transitions}
           waitingOn={waitingOn(detail)}
+          failOptions={perms.reviewInternal ? failOptions : []}
         />
+      )}
+
+      {detail.sopDiff && !t.cancelledAt && (
+        <SopUpdatedBanner taskId={t.id} diff={detail.sopDiff} canPull={perms.pullLatest} />
+      )}
+
+      {detail.instructions.length > 0 && (
+        <section
+          className="border-warning/30 bg-warning/[0.06] rounded-xl border p-4"
+          data-testid="task-client-instructions"
+        >
+          <h3 className="text-warning mb-2 flex items-center gap-2 text-xs font-semibold tracking-wide uppercase">
+            <ShieldAlert className="size-3.5" /> {t.client.name} instructions — always follow
+          </h3>
+          <ul className="space-y-1">
+            {detail.instructions.flatMap((sop) =>
+              sop.items.map((i) => (
+                <li key={i.id} className="flex items-start gap-2 text-sm">
+                  <span className="bg-warning mt-2 size-1.5 shrink-0 rounded-full" /> {i.text}
+                </li>
+              )),
+            )}
+          </ul>
+        </section>
       )}
 
       {t.status === "ON_HOLD" && t.onHoldReason && (
@@ -370,12 +415,44 @@ export function TaskDetailView({
         </Section>
       )}
 
+      {rounds.length > 0 && (
+        <Section icon={RotateCcw} title={`Revision history (${t.revisionCount})`}>
+          <ol className="space-y-2" data-testid="failure-history">
+            {rounds.map((r) => (
+              <li
+                key={r.at.toISOString()}
+                className="border-border rounded-lg border px-3 py-2 text-sm"
+              >
+                <p className="text-fg-subtle text-[11px]">
+                  <span className="font-mono">{formatDateTime(r.at)}</span> · {nameOf(r.reviewerId)}
+                </p>
+                <ul className="mt-1 flex flex-wrap gap-1.5">
+                  {r.items.map((text) => (
+                    <li
+                      key={text}
+                      className="bg-danger/10 text-danger border-danger/25 rounded-md border px-1.5 py-0.5 text-xs"
+                    >
+                      {text}
+                    </li>
+                  ))}
+                </ul>
+                {r.note && <p className="text-fg-muted mt-1 text-xs">“{r.note}”</p>}
+              </li>
+            ))}
+          </ol>
+        </Section>
+      )}
+
       <Section icon={ListChecks} title="Checklist">
         {rows.length ? (
           <Checklist
             taskId={t.id}
             items={rows}
             canTick={canTick && !t.cancelledAt}
+            canReview={perms.reviewInternal && inInternalReview && !t.cancelledAt}
+            showReview={
+              perms.reviewInternal || t.checklist.some((c) => c.phase === "REVIEW" && !!c.checkedAt)
+            }
             hint={
               t.status === "TODO"
                 ? "Start the task to tick items"
@@ -466,4 +543,21 @@ export function TaskDetailView({
       </Section>
     </article>
   );
+}
+
+/** Failures recorded in the same review action form one "round". */
+function groupFailures(failures: TaskDetail["failures"]) {
+  const rounds: { at: Date; reviewerId: string | null; note: string | null; items: string[] }[] =
+    [];
+  for (const f of failures) {
+    const last = rounds.at(-1);
+    if (
+      last &&
+      Math.abs(last.at.getTime() - f.createdAt.getTime()) < 5_000 &&
+      last.reviewerId === f.reviewerId
+    )
+      last.items.push(f.text);
+    else rounds.push({ at: f.createdAt, reviewerId: f.reviewerId, note: f.note, items: [f.text] });
+  }
+  return rounds;
 }

@@ -16,7 +16,11 @@ export type DomainEventMap = {
   "task.file_added": { taskId: string; fileId: string };
   "checklist.item_ticked": { taskId: string; itemId: string; checked: boolean };
   "comment.created": { taskId: string; commentId: string; mentions: string[] };
+  "sop.created": { sopId: string; kind: "STANDARD" | "CLIENT"; clientId: string | null };
   "sop.updated": { sopId: string; version: number };
+  "checklist.item_skipped": { taskId: string; itemId: string; reason: string };
+  "checklist.pulled_latest": { taskId: string; added: number; changed: number; removed: number };
+  "checklist.items_failed": { taskId: string; failureIds: string[] };
   "client.created": { clientId: string; code: string };
   "client.updated": { clientId: string; fields: string[] };
   "client.health_changed": { clientId: string; month: string; score: number; previous?: number };

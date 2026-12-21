@@ -215,13 +215,10 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
             <ShieldAlert className="size-4" /> Client instructions
           </CardTitle>
           {can(user, "sop.manageClient") && (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled
-              title="Editing Client Instructions ships in Phase 2"
-            >
-              <Plus /> Add <span className="font-mono text-[9px]">P2</span>
+            <Button size="sm" variant="ghost" asChild>
+              <Link href={`/sops/new?kind=CLIENT&client=${client.code}`}>
+                <Plus /> Add
+              </Link>
             </Button>
           )}
         </CardHeader>
@@ -233,7 +230,12 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
               {instructions.map((sop) => (
                 <div key={sop.id}>
                   <p className="text-fg-muted mb-1.5 text-xs font-medium">
-                    {sop.title}
+                    <Link
+                      href={`/sops/${sop.id}`}
+                      className="hover:text-fg underline-offset-2 hover:underline"
+                    >
+                      {sop.title}
+                    </Link>
                     {(sop.taskTypes.length > 0 || sop.platforms.length > 0) && (
                       <span className="text-fg-subtle">
                         {" "}

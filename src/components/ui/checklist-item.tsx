@@ -18,6 +18,8 @@ export function ChecklistItem({
   meta,
   disabled,
   failed,
+  skippedReason,
+  onSkip,
 }: {
   text: string;
   checked: boolean;
@@ -30,6 +32,10 @@ export function ChecklistItem({
   disabled?: boolean;
   /** Failed in last internal review */
   failed?: boolean;
+  /** Optional item skipped with this reason */
+  skippedReason?: string | null;
+  /** Offer a "Skip" action (optional items only) */
+  onSkip?: () => void;
 }) {
   const reduce = useReducedMotion();
   const isClient = kind === "CLIENT";
@@ -78,7 +84,11 @@ export function ChecklistItem({
         <span
           className={cn(
             "block text-sm leading-snug",
-            checked ? "text-fg-muted decoration-fg-subtle/60 line-through" : "text-fg",
+            checked
+              ? "text-fg-muted decoration-fg-subtle/60 line-through"
+              : skippedReason
+                ? "text-fg-subtle"
+                : "text-fg",
           )}
         >
           {text}
@@ -95,6 +105,22 @@ export function ChecklistItem({
             </span>
           )}
           {failed && <span className="text-danger">Failed in review</span>}
+          {skippedReason && !checked && (
+            <span className="text-fg-muted italic">Skipped: {skippedReason}</span>
+          )}
+          {onSkip && !checked && !skippedReason && !required && !disabled && (
+            <button
+              type="button"
+              className="text-fg-muted hover:text-fg underline-offset-2 hover:underline"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onSkip();
+              }}
+            >
+              Skip
+            </button>
+          )}
           {meta && <span className="font-mono">{meta}</span>}
           {helpUrl && (
             <a

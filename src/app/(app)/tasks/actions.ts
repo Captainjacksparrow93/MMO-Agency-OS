@@ -15,6 +15,7 @@ import {
   transitionTask,
   updateTask,
 } from "@/server/domain/task/service";
+import { pullLatestChecklist, skipChecklistItem } from "@/server/domain/sop/service";
 
 /*
  * Thin Server Actions: each authenticates (runAction), calls ONE domain
@@ -84,4 +85,15 @@ export async function addFileLinkAction(input: unknown) {
 
 export async function removeFileAction(input: unknown) {
   return act((u) => removeFile(u, input), "Link removed");
+}
+
+export async function pullLatestChecklistAction(input: unknown) {
+  return act(
+    (u) => pullLatestChecklist(u, input),
+    (d) => `Checklist updated: ${d.added} new, ${d.changed} changed, ${d.removed} removed`,
+  );
+}
+
+export async function skipChecklistItemAction(input: unknown) {
+  return act((u) => skipChecklistItem(u, input), "Item skipped");
 }

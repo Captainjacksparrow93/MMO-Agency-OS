@@ -11,6 +11,8 @@ import { canSeeTask, getTaskSnapshot } from "./service";
 import { OPEN_STATUSES, TASK_STATUSES } from "./status";
 import { compareTasks, periodRange, tabRange, type PeriodId, type TaskFilters } from "./filters";
 import { availableTransitions } from "./transitions";
+import { getChecklistDiff, instructionsForTask } from "../sop/service";
+import { diffSummary } from "../sop/diff";
 
 /** Tasks visible to the actor: everyone's for PMs/Admin, own/collaborating for team members. */
 export function visibleTaskWhere(actor: Actor): Prisma.TaskWhereInput {
@@ -226,7 +228,7 @@ export async function getTaskDetail(actor: Actor, code: string) {
   const collaboratorIds = task.collaborators.map((c) => c.userId);
   if (!canSeeTask(actor, { assigneeId: task.assigneeId, collaboratorIds })) throw notFound("Task");
 
-  const [activity, people, snapshot] = await Promise.all([
+  const [activity, people, snapshot, sopDiff, instructions, failures] = await Promise.all([
     db.activityLog.findMany({
       where: { entityType: "task", entityId: task.id },
       orderBy: { createdAt: "desc" },
@@ -234,6 +236,13 @@ export async function getTaskDetail(actor: Actor, code: string) {
     }),
     db.user.findMany({ select: { ...PERSON, isActive: true, roles: true } }),
     getTaskSnapshot(task.id),
+    getChecklistDiff(task.id),
+    instructionsForTask(task),
+    db.checklistFailure.findMany({
+      where: { taskId: task.id },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    }),
   ]);
   const peopleById = Object.fromEntries(people.map((p) => [p.id, p]));
   const resource = {
@@ -266,7 +275,18 @@ export async function getTaskDetail(actor: Actor, code: string) {
       comment: can(actor, "task.comment", resource),
       attach: can(actor, "task.attach", resource),
       cancel: can(actor, "task.delete", resource),
+      pullLatest: can(actor, "task.work", resource) || can(actor, "task.edit", resource),
     },
+    sopDiff: sopDiff
+      ? {
+          summary: diffSummary(sopDiff),
+          added: sopDiff.added.map((a) => a.item.text),
+          changed: sopDiff.changed.map((c) => c.item.text),
+          removed: sopDiff.removed.map((r) => r.text),
+        }
+      : null,
+    instructions,
+    failures,
   };
 }
 export type TaskDetail = Awaited<ReturnType<typeof getTaskDetail>>;

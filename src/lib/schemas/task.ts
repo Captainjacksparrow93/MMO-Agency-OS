@@ -72,6 +72,7 @@ export const TRANSITION_IDS = [
   "resume_revision",
   "resubmit",
   "approve_internal",
+  "send_to_client",
   "request_revision_internal",
   "request_revision_client",
   "approve_client",
@@ -90,6 +91,8 @@ export const TransitionTaskSchema = z.object({
   publishedUrl: optionalText(1000),
   /** datetime-local in IST */
   scheduledAt: optionalText(16),
+  /** Checklist item ids that failed internal review ("__other__" = not on the checklist). */
+  failedItemIds: z.array(z.string().min(1)).max(60).optional(),
   /** Status the client saw, to detect someone else moving the task meanwhile. */
   expectedStatus: z.string().optional(),
 });

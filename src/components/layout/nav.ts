@@ -4,6 +4,7 @@ import {
   ClipboardCheck,
   Building2,
   Gauge,
+  Inbox,
   LayoutDashboard,
   ListTodo,
   Palette,
@@ -18,6 +19,8 @@ export type NavItem = {
   label: string;
   icon: LucideIcon;
   permission?: Action;
+  /** Shown when the user has ANY of these. */
+  anyOf?: Action[];
   /** Phase in which the screen ships; disabled until then. */
   phase?: number;
 };
@@ -27,7 +30,13 @@ export const NAV: NavItem[] = [
   { href: "/tasks", label: "Tasks", icon: ListTodo, permission: "task.view" },
   { href: "/clients", label: "Clients", icon: Building2, permission: "client.view" },
   { href: "/calendar", label: "Calendar", icon: CalendarDays, phase: 3 },
-  { href: "/sops", label: "SOPs", icon: ClipboardCheck, permission: "sop.view", phase: 2 },
+  {
+    href: "/desk",
+    label: "PM Desk",
+    icon: Inbox,
+    anyOf: ["task.reviewInternal", "task.reviewClient"],
+  },
+  { href: "/sops", label: "SOPs", icon: ClipboardCheck, permission: "sop.view" },
   { href: "/team", label: "Team", icon: Users, permission: "workload.view", phase: 4 },
   { href: "/reports", label: "Reports", icon: BarChart3, permission: "report.view", phase: 4 },
   { href: "/health", label: "Client Health", icon: Gauge, permission: "health.view", phase: 4 },

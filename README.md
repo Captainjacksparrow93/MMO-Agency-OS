@@ -167,3 +167,14 @@ Rules for contributors (and Claude Code): business logic goes only in `src/serve
 - **Settings** (Admin): people, roles, colours, daily limits, password resets; task type names and flags. **Account**: change your own password.
 
 Every write goes through `src/server/domain/*` (Zod-validated, permission-checked, logged to `ActivityLog`, outbox event in the same transaction).
+
+## What's built (Phase 2: process control)
+
+- **SOPs & Client Instructions** (`/sops`): filters by kind, client, type, platform and active; create/edit with drag-to-reorder items, required vs optional, assignee vs reviewer items, help links, activate/deactivate. **Every save is a new version** with who/when/change note and a readable diff in the history panel. **Preview checklist** for any client + type + platform.
+- **Checklist on tasks**: snapshotted from the matching SOPs + client instructions when work starts. Required items must be ticked; optional items ticked or **skipped with a reason**. When an SOP changes, open tasks show **“SOP updated — N new items” + Pull latest** (changed items need re-ticking).
+- **Internal review**: a **reviewer checklist** must be ticked before “Approve & send to client”. **Request revision requires picking the failed items** (or “not on the checklist”) plus a note; failed assignee items are unticked and highlighted, and every failure is recorded (`ChecklistFailure`) for the most-failed report.
+- **Client hand-off**: internal approval lands in the Client Comms PM’s **Send to client** queue → **Mark sent to client** (timestamped) → **Waiting on client** (days waiting) → client approved / client wants changes.
+- **Client Instructions panel** on the client page (add/edit) and inside every task, even before work starts.
+- **PM Desk** (`/desk`): Execution (internal review queue, most-failed items, workload by person, unassigned, spillover queue) and Client Comms (send to client, waiting on client, ready to schedule, today’s publishes, clients with no update in 7+ days, client-caused spillovers), scoped to “my clients” by default.
+
+Schema change: `Task.sentToClientAt` and the `ChecklistFailure` table (migration `20261221095911_phase2_review_handoff`). Apply with `pnpm db:deploy` on any environment.

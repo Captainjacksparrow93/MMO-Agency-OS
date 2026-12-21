@@ -21,7 +21,7 @@ import { fieldErrors } from "@/lib/schemas/common";
 import { fromDateKey, istLocalToDate, toDateKey, yymm } from "@/lib/date";
 import type { Prisma } from "@/generated/prisma/client";
 import { logActivities, logActivity } from "../activity";
-import type { Actor } from "../actor";
+import { actorRef, type Actor } from "../actor";
 import { DomainError, forbidden, invalid, notFound } from "../errors";
 import { getHolidays } from "../settings";
 import { CLIENT_ITEM_ORDER_OFFSET, sopApplies } from "../sop/match";
@@ -29,7 +29,7 @@ import { ADHOC_TYPE_CODE, formatTaskTitle, parseTaskCode } from "./codes";
 import { extractMentions } from "./mentions";
 import { rowFieldErrors } from "./rows";
 import { OPEN_STATUSES } from "./status";
-import { checkTransition, type TaskSnapshot } from "./transitions";
+import { checkTransition, OTHER_FAILURE, type TaskSnapshot } from "./transitions";
 import { taskWarnings, type WarningRow } from "./warnings";
 
 /* ───────────────────────── helpers ───────────────────────── */
@@ -531,6 +531,7 @@ async function buildChecklist(
       })),
     );
   if (rows.length) await tx.taskChecklistItem.createMany({ data: rows });
+  await tx.task.update({ where: { id: task.id }, data: { sopOutdated: false } });
   return rows.length;
 }
 
@@ -539,9 +540,17 @@ export async function getTaskSnapshot(taskId: string): Promise<TaskSnapshot & { 
     where: { id: taskId },
     include: { collaborators: { select: { userId: true } } },
   });
-  const remaining = await db.taskChecklistItem.count({
-    where: { taskId, phase: "SUBMIT", isRequired: true, checkedAt: null, skippedReason: null },
+  const items = await db.taskChecklistItem.findMany({
+    where: { taskId },
+    select: { phase: true, isRequired: true, checkedAt: true, skippedReason: true },
   });
+  // Required items must be ticked; optional ones ticked or skipped with a reason.
+  const remaining = items.filter(
+    (i) => i.phase === "SUBMIT" && !i.checkedAt && (i.isRequired || !i.skippedReason),
+  ).length;
+  const reviewRemaining = items.filter(
+    (i) => i.phase === "REVIEW" && i.isRequired && !i.checkedAt,
+  ).length;
   return {
     id: t.id,
     status: t.status,
@@ -551,6 +560,9 @@ export async function getTaskSnapshot(taskId: string): Promise<TaskSnapshot & { 
     collaboratorIds: t.collaborators.map((c) => c.userId),
     statusBeforeHold: t.statusBeforeHold,
     requiredChecklistRemaining: remaining,
+    requiredReviewRemaining: reviewRemaining,
+    hasChecklist: items.length > 0,
+    sentToClient: !!t.sentToClientAt,
     cancelled: !!t.cancelledAt,
   };
 }
@@ -574,6 +586,7 @@ export async function transitionTask(actor: Actor, raw: unknown) {
     note: input.note,
     publishedUrl: input.publishedUrl,
     scheduledAt: input.scheduledAt ? (scheduledAt ?? "invalid") : null,
+    failedItemIds: input.failedItemIds,
   });
   if (!check.ok) {
     if (check.code === "FORBIDDEN") throw forbidden(check.reasons[0]);
@@ -596,13 +609,32 @@ export async function transitionTask(actor: Actor, raw: unknown) {
     patch.statusBeforeHold = null;
     patch.onHoldReason = null;
   }
+  if (def.id === "send_to_client") patch.sentToClientAt = new Date();
+  // Leaving client review (approved / client feedback / hold) ends the wait.
+  if (snap.reviewStage === "CLIENT" && def.id !== "send_to_client") patch.sentToClientAt = null;
   if (def.id === "schedule") patch.scheduledAt = scheduledAt;
+
+  // Failed checklist items picked by the reviewer (validated against this task).
+  const failedIds = def.id === "request_revision_internal" ? (input.failedItemIds ?? []) : [];
+  const failedRows = failedIds.length
+    ? await db.taskChecklistItem.findMany({
+        where: { taskId: task.id, id: { in: failedIds.filter((id) => id !== OTHER_FAILURE) } },
+      })
+    : [];
+  if (failedIds.some((id) => id !== OTHER_FAILURE && !failedRows.some((r) => r.id === id)))
+    throw invalid("A failed item doesn't belong to this task. Refresh and try again.");
   if (def.id === "publish") patch.publishedUrl = input.publishedUrl!.trim();
 
   return db.$transaction(async (tx) => {
     // Optimistic concurrency: only move from the status we checked against.
     const res = await tx.task.updateMany({
-      where: { id: task.id, status: snap.status, cancelledAt: null },
+      where: {
+        id: task.id,
+        status: snap.status,
+        reviewStage: snap.reviewStage,
+        cancelledAt: null,
+        ...(def.id === "send_to_client" ? { sentToClientAt: null } : {}),
+      },
       data: patch,
     });
     if (res.count === 0)
@@ -614,6 +646,62 @@ export async function transitionTask(actor: Actor, raw: unknown) {
     let checklistBuilt = 0;
     if (def.id === "start" || def.id === "resume_revision")
       checklistBuilt = await buildChecklist(tx, task);
+
+    let failureIds: string[] = [];
+    if (def.id === "request_revision_internal" || def.id === "request_revision_client") {
+      // The reviewer re-checks everything next round.
+      await tx.taskChecklistItem.updateMany({
+        where: { taskId: task.id, phase: "REVIEW" },
+        data: { checkedAt: null, checkedById: null },
+      });
+    }
+    if (failedIds.length) {
+      const reviewer = actorRef(actor);
+      const created = await tx.checklistFailure.createManyAndReturn({
+        data: [
+          ...failedRows.map((r) => ({
+            taskId: task.id,
+            checklistItemId: r.id,
+            sopItemId: r.sopItemId,
+            sopKind: r.sopKind,
+            text: r.textSnapshot,
+            note: input.note,
+            reviewerType: reviewer.actorType,
+            reviewerId: reviewer.actorId,
+          })),
+          ...(failedIds.includes(OTHER_FAILURE)
+            ? [
+                {
+                  taskId: task.id,
+                  text: "Not on the checklist",
+                  note: input.note,
+                  reviewerType: reviewer.actorType,
+                  reviewerId: reviewer.actorId,
+                },
+              ]
+            : []),
+        ],
+        select: { id: true },
+      });
+      failureIds = created.map((c) => c.id);
+      if (failedRows.length) {
+        await tx.taskChecklistItem.updateMany({
+          where: { id: { in: failedRows.map((r) => r.id) } },
+          data: { failedInReview: true, failCount: { increment: 1 } },
+        });
+        // Failed assignee items must be ticked again before resubmitting.
+        await tx.taskChecklistItem.updateMany({
+          where: { id: { in: failedRows.filter((r) => r.phase === "SUBMIT").map((r) => r.id) } },
+          data: { checkedAt: null, checkedById: null },
+        });
+      }
+      await emitEvent(tx, actor, "checklist.items_failed", { taskId: task.id, failureIds });
+    }
+    if (def.id === "approve_internal")
+      await tx.taskChecklistItem.updateMany({
+        where: { taskId: task.id, failedInReview: true },
+        data: { failedInReview: false },
+      });
 
     await logActivity(tx, actor, {
       entityType: "task",
@@ -629,10 +717,16 @@ export async function transitionTask(actor: Actor, raw: unknown) {
         publishedUrl: def.id === "publish" ? input.publishedUrl : undefined,
         scheduledAt: scheduledAt?.toISOString(),
         checklistBuilt: checklistBuilt || undefined,
+        failedItems: failedIds.length
+          ? [
+              ...failedRows.map((r) => r.textSnapshot),
+              ...(failedIds.includes(OTHER_FAILURE) ? ["Not on the checklist"] : []),
+            ]
+          : undefined,
       },
     });
     await emitEvent(tx, actor, "task.status_changed", { taskId: task.id, from: snap.status, to });
-    if (to === "IN_REVIEW")
+    if (to === "IN_REVIEW" && def.id !== "send_to_client")
       await emitEvent(tx, actor, "task.submitted", {
         taskId: task.id,
         reviewStage: def.setReviewStage === "CLIENT" ? "CLIENT" : "INTERNAL",
@@ -650,8 +744,11 @@ export async function tickChecklistItem(actor: Actor, raw: unknown) {
     where: { id: input.itemId, taskId: task.id },
   });
   if (!item) throw notFound("Checklist item");
-  if (item.phase === "REVIEW") assertCan(actor, "task.reviewInternal", resourceOf(task));
-  else {
+  if (item.phase === "REVIEW") {
+    assertCan(actor, "task.reviewInternal", resourceOf(task));
+    if (task.status !== "IN_REVIEW" || task.reviewStage !== "INTERNAL")
+      throw invalid("The reviewer checklist is used during internal review.");
+  } else {
     assertCan(actor, "task.work", resourceOf(task));
     if (!["IN_PROGRESS", "REVISION"].includes(task.status))
       throw invalid("Start the task before ticking its checklist.");
@@ -660,8 +757,12 @@ export async function tickChecklistItem(actor: Actor, raw: unknown) {
     await tx.taskChecklistItem.update({
       where: { id: item.id },
       data: input.checked
-        ? { checkedAt: new Date(), checkedById: actor.type === "USER" ? actor.id : null }
-        : { checkedAt: null, checkedById: null },
+        ? {
+            checkedAt: new Date(),
+            checkedById: actor.type === "USER" ? actor.id : null,
+            skippedReason: null,
+          }
+        : { checkedAt: null, checkedById: null, skippedReason: null },
     });
     await logActivity(tx, actor, {
       entityType: "task",

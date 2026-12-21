@@ -10,6 +10,7 @@ import {
   Loader2,
   Lock,
   Pencil,
+  RefreshCw,
   Send,
   Trash2,
   UserCog,
@@ -21,8 +22,10 @@ import {
   addFileLinkAction,
   assignTaskAction,
   cancelTaskAction,
+  pullLatestChecklistAction,
   removeFileAction,
   setCollaboratorsAction,
+  skipChecklistItemAction,
   tickChecklistAction,
   transitionTaskAction,
   updateTaskAction,
@@ -37,6 +40,7 @@ import { useToast } from "@/components/ui/toast";
 import { PLATFORM_LABELS } from "@/server/domain/task/codes";
 import { mentionHandle } from "@/server/domain/task/mentions";
 import { PRIORITY_LABEL } from "@/lib/labels";
+import { cn } from "@/lib/utils";
 
 /** Run a server action, toast the outcome, return the result. */
 function useAction() {
@@ -96,33 +100,47 @@ const TONE_VARIANT = {
   success: "success",
 } as const;
 
+export type FailOption = {
+  id: string;
+  text: string;
+  kind: "STANDARD" | "CLIENT";
+  phase: "SUBMIT" | "REVIEW";
+};
+const OTHER_FAILURE = "__other__";
+
 export function NextStepBar({
   taskId,
   status,
   transitions,
   waitingOn,
+  failOptions = [],
 }: {
   taskId: string;
   status: string;
   transitions: TransitionOption[];
   waitingOn: string | null;
+  /** Checklist items a reviewer can mark as failed when requesting an internal revision. */
+  failOptions?: FailOption[];
 }) {
   const { run, pending } = useAction();
   const [open, setOpen] = useState<TransitionOption | null>(null);
   const [value, setValue] = useState("");
+  const [failed, setFailed] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const primary =
     transitions.find((t) => t.primary && !t.blockedBy.length) ?? transitions.find((t) => t.primary);
   const others = transitions.filter((t) => t !== primary);
+  const picksFailures = open?.id === "request_revision_internal" && failOptions.length > 0;
 
-  const fire = async (t: TransitionOption, extra: Record<string, string> = {}) => {
+  const fire = async (t: TransitionOption, extra: Record<string, unknown> = {}) => {
     const res = await run(() =>
       transitionTaskAction({ taskId, transition: t.id, expectedStatus: status, ...extra }),
     );
     if (res.ok) {
       setOpen(null);
       setValue("");
+      setFailed([]);
       setError(null);
     } else setError(res.error);
   };
@@ -130,17 +148,19 @@ export function NextStepBar({
     if (NEEDS[t.id]) {
       setError(null);
       setValue("");
+      setFailed([]);
       setOpen(t);
     } else void fire(t);
   };
   const submitDialog = (e: React.FormEvent) => {
     e.preventDefault();
     if (!open) return;
+    if (picksFailures && !failed.length) return setError("Pick which checklist item(s) failed");
     const kind = NEEDS[open.id];
     void fire(
       open,
       kind === "note"
-        ? { note: value }
+        ? { note: value, ...(picksFailures ? { failedItemIds: failed } : {}) }
         : kind === "schedule"
           ? { scheduledAt: value }
           : { publishedUrl: value },
@@ -199,9 +219,61 @@ export function NextStepBar({
         open={!!open}
         onClose={() => setOpen(null)}
         title={open ? PROMPT[open.id]!.title : ""}
+        className={picksFailures ? "max-w-lg" : undefined}
       >
         {open && (
           <form onSubmit={submitDialog} className="space-y-3">
+            {picksFailures && (
+              <fieldset data-testid="failed-items">
+                <legend className="text-fg-muted mb-1.5 text-xs font-medium">
+                  Which checklist items failed?{" "}
+                  <span className="text-fg-subtle">(builds the common-mistakes report)</span>
+                </legend>
+                <div className="max-h-56 space-y-1 overflow-y-auto pr-1">
+                  {[
+                    ...failOptions,
+                    {
+                      id: OTHER_FAILURE,
+                      text: "Something not on the checklist",
+                      kind: "STANDARD" as const,
+                      phase: "SUBMIT" as const,
+                    },
+                  ].map((o) => (
+                    <label
+                      key={o.id}
+                      className={cn(
+                        "flex cursor-pointer items-start gap-2 rounded-md border px-2.5 py-1.5 text-sm",
+                        failed.includes(o.id)
+                          ? "border-danger/40 bg-danger/10"
+                          : "border-border hover:bg-surface-hover",
+                      )}
+                    >
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 accent-[var(--danger)]"
+                        checked={failed.includes(o.id)}
+                        onChange={(e) =>
+                          setFailed((f) =>
+                            e.target.checked ? [...f, o.id] : f.filter((x) => x !== o.id),
+                          )
+                        }
+                      />
+                      <span className="flex-1">
+                        {o.text}
+                        {o.kind === "CLIENT" && (
+                          <span className="text-warning ml-1.5 text-[10px]">
+                            client instruction
+                          </span>
+                        )}
+                        {o.phase === "REVIEW" && (
+                          <span className="text-status-review ml-1.5 text-[10px]">review</span>
+                        )}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
             <div>
               <Label htmlFor="transition-input">{PROMPT[open.id]!.label}</Label>
               {NEEDS[open.id] === "note" ? (
@@ -250,80 +322,242 @@ export type ChecklistRow = {
   id: string;
   text: string;
   kind: "STANDARD" | "CLIENT";
+  phase: "SUBMIT" | "REVIEW";
   required: boolean;
   helpUrl: string | null;
   checked: boolean;
+  skippedReason: string | null;
   meta: string | null;
   failed: boolean;
 };
+
+type Patch = { id: string; checked?: boolean; skippedReason?: string | null };
 
 export function Checklist({
   taskId,
   items,
   canTick,
+  canReview,
+  showReview,
   hint,
 }: {
   taskId: string;
   items: ChecklistRow[];
+  /** Assignee can tick/skip SUBMIT items now. */
   canTick: boolean;
+  /** Reviewer can tick REVIEW items now (internal review). */
+  canReview: boolean;
+  /** Show the reviewer checklist section at all. */
+  showReview: boolean;
   hint?: string | null;
 }) {
-  const { run } = useAction();
-  const [optimistic, setOptimistic] = useOptimistic(
-    items,
-    (state, { id, checked }: { id: string; checked: boolean }) =>
-      state.map((i) =>
-        i.id === id ? { ...i, checked, meta: checked ? "You · just now" : null } : i,
-      ),
+  const { run, pending } = useAction();
+  const [optimistic, apply] = useOptimistic(items, (state, p: Patch) =>
+    state.map((i) =>
+      i.id === p.id
+        ? {
+            ...i,
+            ...(p.checked !== undefined
+              ? {
+                  checked: p.checked,
+                  skippedReason: null,
+                  meta: p.checked ? "You · just now" : null,
+                }
+              : {}),
+            ...(p.skippedReason !== undefined
+              ? { skippedReason: p.skippedReason, checked: false }
+              : {}),
+          }
+        : i,
+    ),
   );
   const [, start] = useTransition();
-  const required = optimistic.filter((i) => i.required);
-  const done = required.filter((i) => i.checked).length;
+  const [skipping, setSkipping] = useState<ChecklistRow | null>(null);
+  const [reason, setReason] = useState("");
+  const [skipError, setSkipError] = useState<string | null>(null);
+
+  const submitItems = optimistic.filter((i) => i.phase === "SUBMIT");
+  const reviewItems = optimistic.filter((i) => i.phase === "REVIEW");
+  const addressed = (i: ChecklistRow) => i.checked || (!i.required && !!i.skippedReason);
+  const done = submitItems.filter(addressed).length;
   const toggle = (id: string, checked: boolean) =>
     start(async () => {
-      setOptimistic({ id, checked });
+      apply({ id, checked });
       await run(() => tickChecklistAction({ taskId, itemId: id, checked }), { quiet: true });
     });
-  const client = optimistic.filter((i) => i.kind === "CLIENT");
-  const standard = optimistic.filter((i) => i.kind === "STANDARD");
+  const doSkip = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!skipping) return;
+    const item = skipping;
+    start(async () => {
+      apply({ id: item.id, skippedReason: reason });
+      const res = await run(() => skipChecklistItemAction({ taskId, itemId: item.id, reason }), {
+        quiet: true,
+      });
+      if (res.ok) {
+        setSkipping(null);
+        setReason("");
+        setSkipError(null);
+      } else setSkipError(res.fieldErrors?.reason ?? res.error);
+    });
+  };
+  const row = (i: ChecklistRow, enabled: boolean) => (
+    <ChecklistItem
+      key={i.id}
+      text={i.text}
+      kind={i.kind}
+      required={i.required}
+      helpUrl={i.helpUrl}
+      checked={i.checked}
+      meta={i.meta}
+      failed={i.failed}
+      skippedReason={i.skippedReason}
+      disabled={!enabled}
+      onToggle={(v) => toggle(i.id, v)}
+      onSkip={
+        i.phase === "SUBMIT" && enabled
+          ? () => {
+              setReason("");
+              setSkipError(null);
+              setSkipping(i);
+            }
+          : undefined
+      }
+    />
+  );
+  const client = submitItems.filter((i) => i.kind === "CLIENT");
+  const standard = submitItems.filter((i) => i.kind === "STANDARD");
+  const reviewDone = reviewItems.filter((i) => i.checked || !i.required).length;
+
   return (
     <div className="space-y-3">
-      <ProgressBar
-        value={done}
-        max={required.length || 1}
-        label="Required checklist items ticked"
-      />
+      <ProgressBar value={done} max={submitItems.length || 1} label="Checklist items done" />
       <p className="text-fg-subtle text-xs">
         <span className="tabular font-mono">
-          {done}/{required.length}
+          {done}/{submitItems.length}
         </span>{" "}
-        required items ticked
+        items done (optional items can be skipped with a reason)
         {hint ? ` · ${hint}` : ""}
       </p>
       {client.length > 0 && (
         <div className="space-y-1.5" data-testid="client-instructions">
-          {client.map((i) => (
-            <ChecklistItem
-              key={i.id}
-              {...i}
-              kind="CLIENT"
-              disabled={!canTick}
-              onToggle={(v) => toggle(i.id, v)}
-            />
-          ))}
+          {client.map((i) => row(i, canTick))}
         </div>
       )}
-      <div className="space-y-1.5">
-        {standard.map((i) => (
-          <ChecklistItem
-            key={i.id}
-            {...i}
-            kind="STANDARD"
-            disabled={!canTick}
-            onToggle={(v) => toggle(i.id, v)}
-          />
-        ))}
+      <div className="space-y-1.5">{standard.map((i) => row(i, canTick))}</div>
+
+      {showReview && reviewItems.length > 0 && (
+        <div
+          className="border-status-review/25 bg-status-review/[0.05] space-y-1.5 rounded-xl border p-3"
+          data-testid="review-checklist"
+        >
+          <p className="text-status-review flex items-center justify-between text-xs font-semibold tracking-wide uppercase">
+            Reviewer checklist
+            <span className="tabular font-mono font-normal normal-case">
+              {reviewDone}/{reviewItems.length}
+            </span>
+          </p>
+          {reviewItems.map((i) => row(i, canReview))}
+          {!canReview && (
+            <p className="text-fg-subtle text-[11px]">
+              Ticked by the Execution PM during internal review.
+            </p>
+          )}
+        </div>
+      )}
+
+      <Dialog
+        open={!!skipping}
+        onClose={() => setSkipping(null)}
+        title="Skip optional item"
+        description={skipping?.text}
+      >
+        <form onSubmit={doSkip} className="space-y-3">
+          <div>
+            <Label htmlFor="skip-reason">Why skip it?</Label>
+            <Input
+              id="skip-reason"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="No trending audio fits this brand"
+              required
+              minLength={3}
+            />
+            <FieldError>{skipError}</FieldError>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={() => setSkipping(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={pending}>
+              Skip item
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+    </div>
+  );
+}
+
+/** "SOP updated — 2 new items" banner with Pull latest (PLAN §4.3.2). */
+export function SopUpdatedBanner({
+  taskId,
+  diff,
+  canPull,
+}: {
+  taskId: string;
+  diff: { summary: string; added: string[]; changed: string[]; removed: string[] };
+  canPull: boolean;
+}) {
+  const { run, pending } = useAction();
+  const [show, setShow] = useState(false);
+  return (
+    <div
+      className="border-accent/30 bg-accent/[0.07] rounded-xl border p-3"
+      data-testid="sop-updated"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="flex items-center gap-2 text-sm">
+          <RefreshCw className="text-accent size-4" /> <b className="font-medium">SOP updated</b> —{" "}
+          {diff.summary}
+          <button
+            type="button"
+            className="text-fg-muted text-xs underline-offset-2 hover:underline"
+            onClick={() => setShow((v) => !v)}
+          >
+            {show ? "hide" : "what changed?"}
+          </button>
+        </p>
+        {canPull && (
+          <Button
+            size="sm"
+            onClick={() => run(() => pullLatestChecklistAction({ taskId }))}
+            disabled={pending}
+          >
+            {pending ? <Loader2 className="animate-spin" /> : <RefreshCw />} Pull latest
+          </Button>
+        )}
       </div>
+      {show && (
+        <ul className="text-fg-muted mt-2 space-y-0.5 text-xs">
+          {diff.added.map((t) => (
+            <li key={"a" + t}>
+              <span className="text-success">+ new</span> {t}
+            </li>
+          ))}
+          {diff.changed.map((t) => (
+            <li key={"c" + t}>
+              <span className="text-warning">~ changed</span> {t}{" "}
+              <span className="text-fg-subtle">(needs re-ticking)</span>
+            </li>
+          ))}
+          {diff.removed.map((t) => (
+            <li key={"r" + t}>
+              <span className="text-danger">− removed</span> {t}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

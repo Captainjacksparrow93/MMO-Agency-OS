@@ -307,6 +307,7 @@ model Task {
   dueTime            String?          @db.VarChar(5) // optional "HH:mm" (IST) for sorting by due time
   publishDate        DateTime?        @db.Date
   scheduledAt        DateTime? // exact platform schedule time (UTC)
+  sentToClientAt     DateTime? // Client Comms PM sent it for client approval (cleared when it leaves client review)
   originalDueDate    DateTime?        @db.Date
   requiresPublishing Boolean          @default(true)
   brief              String
@@ -348,6 +349,7 @@ model Task {
   files           TaskFile[]
   checklist       TaskChecklistItem[]
   comments        Comment[]
+  failures        ChecklistFailure[]
 
   @@index([clientId, dueDate])
   @@index([assigneeId, dueDate])
@@ -463,6 +465,27 @@ model TaskChecklistItem {
 
   @@index([taskId])
   @@index([sopItemId])
+}
+
+/// One checklist item marked as failed when a PM sends a task back from
+/// internal review (PLAN §4.3.6). Builds the "most-failed SOP items" data.
+model ChecklistFailure {
+  id              String    @id @default(cuid())
+  taskId          String
+  checklistItemId String? // null = "something not on the checklist"
+  sopItemId       String?
+  sopKind         SopKind?
+  text            String
+  note            String?
+  reviewerType    ActorType
+  reviewerId      String?
+  createdAt       DateTime  @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([sopItemId])
+  @@index([taskId])
 }
 
 // ─────────────────────────────────────────────────────────────

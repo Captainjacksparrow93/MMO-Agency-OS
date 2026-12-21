@@ -10,7 +10,7 @@
  *   explain blocked ones). The server calls `checkTransition` before writing.
  *   Never trust the UI.
  *
- * Phase 1 wires this into `transitionTask` (domain service with DB writes).
+ * `transitionTask` in ./service.ts is the only place that persists a move.
  */
 import type { ReviewStage, TaskStatus } from "../../../generated/prisma/enums.ts";
 import { can, type Action } from "../../auth/permissions.ts";
@@ -22,6 +22,7 @@ export type TransitionId =
   | "resume_revision"
   | "resubmit"
   | "approve_internal"
+  | "send_to_client"
   | "request_revision_internal"
   | "request_revision_client"
   | "approve_client"
@@ -40,8 +41,14 @@ export type TaskSnapshot = {
   assigneeId: string | null;
   collaboratorIds: string[];
   statusBeforeHold: TaskStatus | null;
-  /** Required SUBMIT-phase checklist items not yet ticked. */
+  /** SUBMIT-phase items still open: required ones not ticked + optional ones neither ticked nor skipped. */
   requiredChecklistRemaining: number;
+  /** Required REVIEW-phase (reviewer checklist) items not ticked. */
+  requiredReviewRemaining: number;
+  /** Whether the task has any checklist items at all. */
+  hasChecklist: boolean;
+  /** Client Comms PM has sent it to the client (client-stage review). */
+  sentToClient: boolean;
   cancelled: boolean;
 };
 
@@ -53,6 +60,9 @@ export type TransitionInput = {
   /** Reviewer checklist items marked failed (Phase 2 requires ≥1 for internal revision when a review checklist exists). */
   failedItemIds?: string[];
 };
+
+/** Failed-item id meaning "the problem isn't covered by any checklist item". */
+export const OTHER_FAILURE = "__other__";
 
 type GuardResult = string | null; // null = pass, string = human reason it's blocked
 type Guard = (task: TaskSnapshot, input: TransitionInput) => GuardResult;
@@ -72,6 +82,16 @@ const guards = {
     t.requiredChecklistRemaining === 0
       ? null
       : `Tick ${t.requiredChecklistRemaining} remaining checklist item${t.requiredChecklistRemaining === 1 ? "" : "s"} to submit`,
+  reviewChecklistComplete: (t) =>
+    t.requiredReviewRemaining === 0
+      ? null
+      : `Tick ${t.requiredReviewRemaining} review checklist item${t.requiredReviewRemaining === 1 ? "" : "s"} to approve`,
+  failedItemsPicked: (t, i) =>
+    !t.hasChecklist || (i.failedItemIds?.length ?? 0) > 0
+      ? null
+      : "Pick which checklist item(s) failed",
+  notSentToClient: (t) => (t.sentToClient ? "Already sent to the client" : null),
+  sentToClient: (t) => (t.sentToClient ? null : "Mark it as sent to the client first"),
   hasNote: (_t, i) => (i.note && i.note.trim().length >= 3 ? null : "Add a note explaining why"),
   internalStage: (t) => (t.reviewStage === "INTERNAL" ? null : "Not in internal review"),
   clientStage: (t) => (t.reviewStage === "CLIENT" ? null : "Not in client review"),
@@ -163,9 +183,18 @@ export const TRANSITIONS: readonly TransitionDef[] = [
     to: "IN_REVIEW",
     setReviewStage: "CLIENT",
     permission: "task.reviewInternal",
-    guards: [guards.internalStage],
+    guards: [guards.internalStage, guards.reviewChecklistComplete],
     primary: true,
     tone: "success",
+  },
+  {
+    id: "send_to_client",
+    label: "Mark sent to client",
+    from: ["IN_REVIEW"],
+    to: "IN_REVIEW",
+    permission: "task.reviewClient",
+    guards: [guards.clientStage, guards.notSentToClient],
+    primary: true,
   },
   {
     id: "request_revision_internal",
@@ -175,7 +204,7 @@ export const TRANSITIONS: readonly TransitionDef[] = [
     setReviewStage: null,
     setRevisionSource: "INTERNAL",
     permission: "task.reviewInternal",
-    guards: [guards.internalStage, guards.hasNote],
+    guards: [guards.internalStage, guards.hasNote, guards.failedItemsPicked],
     tone: "warning",
   },
   {
@@ -186,7 +215,7 @@ export const TRANSITIONS: readonly TransitionDef[] = [
     setReviewStage: null,
     setRevisionSource: "CLIENT",
     permission: "task.reviewClient",
-    guards: [guards.clientStage, guards.hasNote],
+    guards: [guards.clientStage, guards.sentToClient, guards.hasNote],
     tone: "warning",
   },
   {
@@ -196,7 +225,7 @@ export const TRANSITIONS: readonly TransitionDef[] = [
     to: "APPROVED",
     setReviewStage: null,
     permission: "task.reviewClient",
-    guards: [guards.clientStage],
+    guards: [guards.clientStage, guards.sentToClient],
     primary: true,
     tone: "success",
   },
@@ -302,6 +331,7 @@ export function availableTransitions(
     guards.hasNote,
     guards.hasScheduledAt,
     guards.hasPublishedUrl,
+    guards.failedItemsPicked,
   ]);
   return TRANSITIONS.filter((d) => d.from.includes(task.status) && hasPermission(actor, d, task))
     .map((d) => ({
@@ -320,7 +350,10 @@ export function availableTransitions(
     .filter((o) => {
       // Hide stage-mismatched review options entirely (they're never actionable).
       return !o.blockedBy.some(
-        (b) => b === "Not in internal review" || b === "Not in client review",
+        (b) =>
+          b === "Not in internal review" ||
+          b === "Not in client review" ||
+          b === "Already sent to the client",
       );
     });
 }
